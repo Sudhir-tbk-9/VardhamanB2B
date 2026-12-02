@@ -510,18 +510,20 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
   Future<void> _autoSelectUom(String shade) async {
     final article = rxArticle.value.trim();
 
-    // The shade's UOMs straight from JDE (F4101 Article + Shade, no UOM
-    // filter), so a UOM outside the article's catalog UOMs is found too.
-    var uoms = await Api.fetchUomsForShade(article: article, shade: shade);
+    // The UOMs the shade list was loaded with (the article's catalog UOMs).
+    final shadeUoms = await _shadeUomsFor(article);
+
+    var uoms = shadeUoms[shade] ?? <String>[];
 
     if (uoms.isEmpty) {
-      // JDE gave none (or failed): the UOMs the shade list was loaded with.
-      final shadeUoms = await _shadeUomsFor(article);
+      // Shade typed, or its UOMs unknown (Article-only fallback): ask JDE
+      // for this shade directly, kept to the article's catalog UOMs.
+      uoms = (await Api.fetchUomsForShade(article: article, shade: shade))
+          .where(uniqueFilteredUoms.contains)
+          .toList();
 
-      uoms = shadeUoms[shade] ?? <String>[];
-
-      debugPrint('[UOM TRACE] 5. JDE returned no UOM for $article / $shade: '
-          'fallback to the shade list UOMs [${uoms.join(', ')}]');
+      debugPrint('[UOM TRACE] 5. $shade not in the shade list UOMs of '
+          '$article: JDE Article + Shade gave [${uoms.join(', ')}]');
     }
 
     debugPrint('[UOM TRACE] 6. $article / $shade: UOMs to use '
