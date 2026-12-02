@@ -134,6 +134,73 @@ class LoginController extends GetxController {
     }
   }
 
+  /// The build whose login is saved in this browser (see [_thisBuild]), in
+  /// localStorage.
+  static const _loginBuildKey = 'loginBuild';
+
+  /// This build: its base address, e.g. https://b2b.amefird.in/vytldev/ (PY)
+  /// or https://b2b.amefird.in/ (PD), set by --base-href at build time.
+  String get _thisBuild {
+    try {
+      return html.document.baseUri ?? Uri.base.origin;
+    } catch (_) {
+      return Uri.base.origin;
+    }
+  }
+
+  /// PY and PD run on the same origin, so they share the browser storage:
+  /// the session marker, the saved user and the saved password. Without this,
+  /// changing the URL from the PY build to the PD build in a logged in tab
+  /// logged straight into PD, past its OTP. A login saved by another build
+  /// (or saved before the build was recorded) is forgotten, so this build
+  /// asks for the User ID and OTP again.
+  Future<void> _forgetLoginOfOtherBuild() async {
+    String? savedBuild;
+
+    try {
+      savedBuild = html.window.localStorage[_loginBuildKey];
+    } catch (_) {}
+
+    final thisBuild = _thisBuild;
+
+    if (savedBuild == thisBuild) {
+      return;
+    }
+
+    final hasSavedUser =
+        (await _database.managers.userDetails.get()).isNotEmpty;
+
+    if (!hasSavedUser && savedBuild == null) {
+      return;
+    }
+
+    debugPrint('[LOGIN] Saved login is from ${savedBuild ?? 'an unrecorded '
+        'build'}, this build is $thisBuild: it is forgotten, so User ID and '
+        'OTP are asked again');
+
+    await _database.managers.userDetails.delete();
+
+    final sharedPreferences = await SharedPreferences.getInstance();
+
+    await sharedPreferences.remove('password');
+
+    _setSessionActive(false);
+
+    await clearPaymentReturn();
+
+    try {
+      html.window.localStorage.remove(_loginBuildKey);
+    } catch (_) {}
+  }
+
+  void _recordLoginBuild() {
+    try {
+      html.window.localStorage[_loginBuildKey] = _thisBuild;
+    } catch (e) {
+      log('recordLoginBuild error - $e');
+    }
+  }
+
   /// Set in the tab's sessionStorage once logged in and removed on logout.
   /// It survives a page refresh but not closing the tab, so a refresh keeps
   /// the user logged in while a new tab still asks for the password.
@@ -193,6 +260,15 @@ class LoginController extends GetxController {
   /// [canResume] is false after a deliberate logout, so a payment return
   /// marker still in sessionStorage does not log the user straight back in.
   Future<void> _checkUser({bool canResume = true}) async {
+    try {
+      await _forgetLoginOfOtherBuild();
+    } catch (e, stack) {
+      log('forgetLoginOfOtherBuild error: $e', stackTrace: stack);
+
+      // Not sure whose login is saved: do not resume it without a login.
+      canResume = false;
+    }
+
     if (!canResume) {
       await clearPaymentReturn();
 
@@ -576,6 +652,8 @@ class LoginController extends GetxController {
     rxLoginState.value = LoginState.loggedIn;
 
     _setSessionActive(true);
+
+    _recordLoginBuild();
 
     toastification.show(
       autoCloseDuration: Duration(seconds: 3),
