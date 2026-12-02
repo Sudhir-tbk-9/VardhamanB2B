@@ -428,12 +428,9 @@ class CreateDtmOrderView extends StatelessWidget {
                                                     dtmEntryController.rxShades,
                                                 waitForItems: dtmEntryController
                                                     .waitForShades,
-                                                // The article's shades, or a typed
-                                                // shade JDE has (any article);
-                                                // random text: "No record found".
-                                                shouldEnforceList: false,
-                                                acceptsTyped: dtmEntryController
-                                                    .isTypedShadeInJde,
+                                                // The article's shades only;
+                                                // typed text matching none
+                                                // cannot be picked.
                                                 emptyText: 'No record found',
                                               ),
                                             ),
