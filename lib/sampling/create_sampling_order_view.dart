@@ -345,6 +345,13 @@ class CreateSamplingOrderView extends StatelessWidget {
                                                   searchList:
                                                       samplingEntryController
                                                           .uniqueFilteredArticles,
+                                                  waitForItems:
+                                                      samplingEntryController
+                                                          .catalogController
+                                                          .waitForOrderItems,
+                                                  readSearchList: () =>
+                                                      samplingEntryController
+                                                          .uniqueFilteredArticles,
                                                 ),
                                               ),
                                               SizedBox(width: 8),

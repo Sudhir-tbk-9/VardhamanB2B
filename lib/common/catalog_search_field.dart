@@ -25,12 +25,18 @@ class CatalogSearchField extends StatelessWidget {
     this.onChanged,
     this.emptyText,
     this.waitForItems,
+    this.readSearchList,
   });
 
   /// Awaited before the list is read when the field opens: a list still
-  /// loading (the Shades of a just picked Article) shows the dropdown's
-  /// spinner, then its items, instead of an empty list.
+  /// loading (the Shades of a just picked Article, the Articles while the
+  /// catalog loads) shows the dropdown's spinner, then its items, instead of
+  /// an empty list.
   final Future<void> Function()? waitForItems;
+
+  /// Reads the list again after [waitForItems], for a [searchList] built
+  /// before its items loaded (a copy, not a live list).
+  final List<String> Function()? readSearchList;
 
   /// Shown in the list when nothing matches the typed text; null keeps the
   /// package's own message.
@@ -184,17 +190,20 @@ class CatalogSearchField extends StatelessWidget {
                             items: (searchText, cs) async {
                               await waitForItems?.call();
 
+                              final list =
+                                  readSearchList?.call() ?? searchList;
+
                               final trimmedSearchText = searchText.trim();
 
                               if (shouldEnforceList ||
                                   invalidList.contains(trimmedSearchText)) {
-                                return searchList;
+                                return list;
                               } else {
                                 return [
                                   if (trimmedSearchText.isNotEmpty &&
-                                      !searchList.contains(trimmedSearchText))
+                                      !list.contains(trimmedSearchText))
                                     trimmedSearchText,
-                                  ...searchList
+                                  ...list
                                 ];
                               }
                             },

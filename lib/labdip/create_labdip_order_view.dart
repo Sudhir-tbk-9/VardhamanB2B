@@ -335,6 +335,13 @@ class CreateLabdipOrderView extends StatelessWidget {
                                                   searchList:
                                                       labdipEntryController
                                                           .uniqueFilteredArticles,
+                                                  waitForItems:
+                                                      labdipEntryController
+                                                          .catalogController
+                                                          .waitForOrderItems,
+                                                  readSearchList: () =>
+                                                      labdipEntryController
+                                                          .uniqueFilteredArticles,
                                                 ),
                                               ),
                                               SizedBox(width: 8),
