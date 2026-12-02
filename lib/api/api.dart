@@ -612,6 +612,12 @@ class Api {
           }
         }
       }
+
+      debugPrint('[UOM TRACE] 4. F4101 shades: SEG1=$article'
+          '${uom.isEmpty ? ' (no SEG2 filter)' : ' SEG2=$uom'}'
+          '${shadeStartsWith.isEmpty ? '' : ' SEG3 starts $shadeStartsWith'}'
+          ' -> HTTP ${response.statusCode}, ${shades.length} shades'
+          '${shades.isEmpty ? '' : ' (first: ${shades.take(5).join(', ')})'}');
     } catch (e) {
       log('fetchShades error - $e');
 
@@ -658,6 +664,12 @@ class Api {
         for (var i = 0; i < uoms.length; i++)
           '${uoms[i]}=${shadesPerUom[i].length}'
       ].join(', ')}',
+    );
+
+    debugPrint(
+      '[UOM TRACE] 4. Shade list of $article built from ${uoms.length} '
+      'catalog UOMs [${uoms.join(', ')}]: ${shadeUoms.length} shades. Shades '
+      'under more than one UOM: ${shadeUoms.entries.where((entry) => entry.value.length > 1).take(10).map((entry) => '${entry.key}=${entry.value.join('/')}').join(', ')}',
     );
 
     if (shadeUoms.isEmpty) {
@@ -841,8 +853,14 @@ class Api {
           }
         }
       }
+
+      debugPrint('[UOM TRACE] 5. F4101 UOMs: SEG1=$article SEG3=$shade '
+          '(no SEG2 filter; segment, PRP1 Z/M, STKT not O) -> HTTP '
+          '${response.statusCode}, UOMs [${uoms.join(', ')}]');
     } catch (e) {
       log('fetchUomsForShade error - $e');
+
+      debugPrint('[UOM TRACE] 5. F4101 UOMs for $article / $shade failed: $e');
     }
 
     return uoms;
@@ -2072,8 +2090,14 @@ class Api {
           }
         }
       }
+      debugPrint('[UOM TRACE] 1. ORCH55_GetItemCatalogInfo: HTTP '
+          '${response.statusCode}, ${itemCatalogInfos.length} catalog rows, '
+          '${itemCatalogInfos.map((item) => item.article.trim()).toSet().length}'
+          ' articles');
     } catch (e) {
       log('fetchItemCatalogInfo error - $e');
+
+      debugPrint('[UOM TRACE] 1. ORCH55_GetItemCatalogInfo failed: $e');
     }
 
     return itemCatalogInfos;

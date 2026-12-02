@@ -112,6 +112,10 @@ class CatalogController extends GetxController
 
     _rxOrderItems.assignAll(orderItems);
 
+    debugPrint('[UOM TRACE] 2. Segment ${segment?.title ?? '(none yet)'} '
+        '(categories ${categories.join(', ')}): ${orderItems.length} of '
+        '${_items.length} catalog rows kept as orderItems');
+
     final itemsPerCategory = <String, int>{};
 
     for (final item in _items) {

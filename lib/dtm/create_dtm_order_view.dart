@@ -428,6 +428,10 @@ class CreateDtmOrderView extends StatelessWidget {
                                                     dtmEntryController.rxShades,
                                                 waitForItems: dtmEntryController
                                                     .waitForShades,
+                                                // The article's shades only;
+                                                // typed text matching none
+                                                // cannot be picked.
+                                                emptyText: 'No record found',
                                               ),
                                             ),
                                           ],

@@ -246,6 +246,22 @@ class DtmEntryController extends GetxController with DirectDeliveryTc {
 
   void uomWithDescListener(String newUomWithDesc) {
     if (newUomWithDesc.isNotEmpty) {
+      final article = rxArticle.value.trim();
+
+      final uom = newUomWithDesc.split(' - ')[0].trim();
+
+      final item = catalogController.orderItems.firstWhereOrNull(
+        (row) => row.article.trim() == article && row.uom.trim() == uom,
+      );
+
+      debugPrint('[UOM TRACE] 7. UOM "$newUomWithDesc" for $article: '
+          'catalog row ${item == null ? 'NOT FOUND (Ticket etc. not filled '
+              'from the catalog)' : 'found: ticket "${item.ticket}", brand '
+              '"${item.brandDesc}", tex "${item.tex}", substrate '
+              '"${item.substrateDesc}"'}');
+    }
+
+    if (newUomWithDesc.isNotEmpty) {
       rxUom.value = newUomWithDesc.split(' - ')[0];
     } else {
       rxUom.value = '';
@@ -421,29 +437,76 @@ class DtmEntryController extends GetxController with DirectDeliveryTc {
   /// the shade in the JDE item master (F4101 SEG1/SEG2/SEG3, SRP1 IND/SPE).
   /// One UOM: filled and locked. Several: offered as the only choices.
   /// None: "UOM not found", field stays editable.
+  /// Whether the Shade may go on a line: one of the article's shades, or a
+  /// typed shade JDE has for the article (F4101 Article + Shade). Random
+  /// text is refused with a message.
+  Future<bool> _isJdeShadeOfArticle() async {
+    final shade = rxShade.value.trim();
+
+    final article = rxArticle.value.trim();
+
+    if (rxShades.contains(shade)) {
+      return true;
+    }
+
+    final uoms = await Api.fetchUomsForShade(article: article, shade: shade);
+
+    if (uoms.isNotEmpty) {
+      return true;
+    }
+
+    debugPrint('[SHADES] Add Line refused: $shade is not a JDE shade of '
+        '$article');
+
+    _showShadeNotInJde(shade, article);
+
+    return false;
+  }
+
+  void _showShadeNotInJde(String shade, String article) {
+    toastification.show(
+      autoCloseDuration: Duration(seconds: 4),
+      primaryColor: VardhmanColors.red,
+      title: Text(
+        'Shade $shade not found in JDE for article $article. '
+        'Pick one from the list or enter a valid shade.',
+      ),
+    );
+  }
+
   Future<void> _autoSelectUom(String shade) async {
     final article = rxArticle.value.trim();
 
-    final shadeUoms = await _shadeUomsFor(article);
-
-    var uoms = shadeUoms[shade] ?? <String>[];
+    // The shade's UOMs straight from JDE (F4101 Article + Shade, no UOM
+    // filter), so a UOM outside the article's catalog UOMs is found too.
+    var uoms = await Api.fetchUomsForShade(article: article, shade: shade);
 
     if (uoms.isEmpty) {
-      // Shade typed, or its UOMs unknown (Article-only fallback): ask JDE
-      // for this shade directly before reporting "UOM not found".
-      uoms = (await Api.fetchUomsForShade(article: article, shade: shade))
-          .where(uniqueFilteredUoms.contains)
-          .toList();
+      // JDE gave none (or failed): the UOMs the shade list was loaded with.
+      final shadeUoms = await _shadeUomsFor(article);
+
+      uoms = shadeUoms[shade] ?? <String>[];
+
+      debugPrint('[UOM TRACE] 5. JDE returned no UOM for $article / $shade: '
+          'fallback to the shade list UOMs [${uoms.join(', ')}]');
     }
+
+    debugPrint('[UOM TRACE] 6. $article / $shade: UOMs to use '
+        '[${uoms.join(', ')}]');
 
     if (rxShade.value != shade ||
         rxArticle.value.trim() != article ||
         (rxUom.value.trim().isNotEmpty && !rxUomLocked.value)) {
+      debugPrint('[UOM TRACE] 6. UOM not set: shade or article changed '
+          'meanwhile, or UOM "${rxUom.value.trim()}" was chosen by hand');
+
       return;
     }
 
     if (uoms.length == 1) {
       final uom = uoms.first;
+
+      debugPrint('[UOM TRACE] 6. One UOM: $uom filled and locked');
 
       rxShadeUomChoices.clear();
 
@@ -468,7 +531,21 @@ class DtmEntryController extends GetxController with DirectDeliveryTc {
     _autoUomShade = null;
 
     if (uoms.isEmpty) {
+      debugPrint('[UOM TRACE] 6. No UOM for $article / $shade: '
+          '"UOM not found"');
+
       rxShadeUomChoices.clear();
+
+      if (!rxShades.contains(shade)) {
+        // Typed text that is not a JDE shade of this article.
+        debugPrint('[SHADES] $shade is not a JDE shade of $article: cleared');
+
+        rxShade.value = '';
+
+        _showShadeNotInJde(shade, article);
+
+        return;
+      }
 
       toastification.show(
         autoCloseDuration: Duration(seconds: 4),
@@ -481,6 +558,9 @@ class DtmEntryController extends GetxController with DirectDeliveryTc {
 
     // Keep the shade when the chosen UOM resets the shade list.
     _shadeToKeep = shade;
+
+    debugPrint('[UOM TRACE] 6. Several UOMs [${uoms.join(', ')}]: the user '
+        'chooses one');
 
     rxShadeUomChoices.assignAll(uoms);
 
@@ -743,7 +823,7 @@ class DtmEntryController extends GetxController with DirectDeliveryTc {
     return inputsInError.isEmpty;
   }
 
-  void addDtmOrderLine() {
+  Future<void> addDtmOrderLine() async {
     if (!validateInputs()) {
       // toastification.show(
       //   autoCloseDuration: Duration(seconds: 3),
@@ -756,6 +836,8 @@ class DtmEntryController extends GetxController with DirectDeliveryTc {
         primaryColor: VardhmanColors.red,
         title: Text(DirectDeliveryTc.onlyRArticlesMessage),
       );
+    } else if (!await _isJdeShadeOfArticle()) {
+      // Not a JDE shade of the article: message shown.
     } else if (rxDtmOrderLines.any(
       (dtmOrderLine) =>
           dtmOrderLine.article == rxArticle.value &&
@@ -810,7 +892,7 @@ class DtmEntryController extends GetxController with DirectDeliveryTc {
   String get buyerOrOtherName =>
       isOtherBuyer ? rxOtherBuyerName.value : rxBuyerName.value;
 
-  void updateDtmOrderLine() {
+  Future<void> updateDtmOrderLine() async {
     final selectedDtmOrderLine = rxSelectedDtmOrderLines.first;
 
     if (!validateInputs()) {
@@ -825,6 +907,8 @@ class DtmEntryController extends GetxController with DirectDeliveryTc {
         primaryColor: VardhmanColors.red,
         title: Text(DirectDeliveryTc.onlyRArticlesMessage),
       );
+    } else if (!await _isJdeShadeOfArticle()) {
+      // Not a JDE shade of the article: message shown.
     } else if (rxDtmOrderLines.any(
       (dtmOrderLine) =>
           dtmOrderLine != selectedDtmOrderLine &&
