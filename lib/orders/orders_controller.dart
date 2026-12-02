@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:toastification/toastification.dart';
+import 'package:universal_html/html.dart' as html;
 import 'package:vardhman_b2b/api/api.dart';
 import 'package:vardhman_b2b/api/buyer_info.dart';
 import 'package:vardhman_b2b/api/order_detail_line.dart';
@@ -109,6 +110,43 @@ class OrdersController extends GetxController
         '[ORDERS] $b2bOrderNumber not returned by JDE after $attempts reloads');
   }
 
+  /// When the last automatic reload happened (ms since epoch), in the tab's
+  /// sessionStorage so it survives the reload.
+  static const _ordersReloadAtKey = 'ordersReloadAt';
+
+  /// No second automatic reload within this time of the last one.
+  static const _reloadGuard = Duration(minutes: 2);
+
+  /// Whether the page should be reloaded after a failed order refresh: not
+  /// when it was already reloaded for this within [_reloadGuard]. Records
+  /// the reload when it says yes.
+  bool _reloadPageAfterFailedRefresh() {
+    try {
+      final storage = html.window.sessionStorage;
+
+      final now = DateTime.now().millisecondsSinceEpoch;
+
+      final last = int.tryParse(storage[_ordersReloadAtKey] ?? '');
+
+      if (last != null && now - last < _reloadGuard.inMilliseconds) {
+        debugPrint('[ORDERS] Refresh failed again within '
+            '${_reloadGuard.inMinutes} min of a reload: not reloading');
+
+        return false;
+      }
+
+      storage[_ordersReloadAtKey] = '$now';
+
+      debugPrint('[ORDERS] Refresh failed: reloading the page');
+
+      return true;
+    } catch (e) {
+      debugPrint('[ORDERS] Could not reload the page: $e');
+
+      return false;
+    }
+  }
+
   Future<void> _refreshOrders(String customerSoldToNumber) async {
     _rxLoadCount.value++;
 
@@ -127,8 +165,24 @@ class OrdersController extends GetxController
       return;
     }
 
-    // A failed load keeps the orders on screen rather than emptying the lists.
+    // A failed load reloads the page; if it fails again soon after a reload,
+    // the orders on screen are kept rather than reloading in a loop.
     if (orderHeaderLines == null) {
+      if (_reloadPageAfterFailedRefresh()) {
+        toastification.show(
+          autoCloseDuration: const Duration(seconds: 2),
+          primaryColor: VardhmanColors.red,
+          title: const Text('Could not refresh orders. Reloading the page...'),
+        );
+
+        Future.delayed(
+          const Duration(milliseconds: 1500),
+          () => html.window.location.reload(),
+        );
+
+        return;
+      }
+
       toastification.show(
         autoCloseDuration: const Duration(seconds: 3),
         primaryColor: VardhmanColors.red,
