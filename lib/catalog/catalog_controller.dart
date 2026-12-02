@@ -38,7 +38,37 @@ class CatalogController extends GetxController
 
     ever(_segmentController.rxSegment, (_) => _applySegment());
 
-    refreshItems();
+    _itemsLoading = refreshItems();
+  }
+
+  /// The catalog load started with the app, or the retry of
+  /// [waitForOrderItems].
+  Future<void>? _itemsLoading;
+
+  /// For an Article field opened before the catalog has loaded: waits for
+  /// it (the field shows its spinner) instead of showing "No record found".
+  /// A load that ended without items is tried once more.
+  Future<void> waitForOrderItems() async {
+    if (_rxOrderItems.isNotEmpty) {
+      return;
+    }
+
+    debugPrint('[CATALOG] Article opened before the catalog loaded: '
+        'waiting for it');
+
+    try {
+      await _itemsLoading;
+
+      if (_items.isEmpty) {
+        debugPrint('[CATALOG] Catalog empty: loading it again');
+
+        _itemsLoading = refreshItems();
+
+        await _itemsLoading;
+      }
+    } catch (e) {
+      debugPrint('[CATALOG] Catalog did not load: $e');
+    }
   }
 
   static String _itemKey(String article, String uom) => '$article|$uom';

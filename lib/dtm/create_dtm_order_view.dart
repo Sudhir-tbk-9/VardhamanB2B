@@ -392,6 +392,12 @@ class CreateDtmOrderView extends StatelessWidget {
                                                     .rxArticle,
                                                 searchList: dtmEntryController
                                                     .uniqueFilteredArticles,
+                                                waitForItems: dtmEntryController
+                                                    .catalogController
+                                                    .waitForOrderItems,
+                                                readSearchList: () =>
+                                                    dtmEntryController
+                                                        .uniqueFilteredArticles,
                                                 inputFormatters: [
                                                   capitalFormatter
                                                 ],

@@ -468,6 +468,12 @@ class CreateBulkOrderView extends StatelessWidget {
                                                       .rxArticle,
                                                   searchList: bulkEntryController
                                                       .uniqueFilteredArticles,
+                                                  waitForItems: bulkEntryController
+                                                      .catalogController
+                                                      .waitForOrderItems,
+                                                  readSearchList: () =>
+                                                      bulkEntryController
+                                                          .uniqueFilteredArticles,
                                                 ),
                                               ),
                                               SizedBox(
