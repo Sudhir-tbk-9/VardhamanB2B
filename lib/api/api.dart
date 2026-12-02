@@ -788,6 +788,53 @@ class Api {
     }
   }
 
+  /// Whether [shade] is a shade in the JDE item master (F4101.SEG3) under any
+  /// article; null when JDE could not be asked.
+  static Future<bool?> shadeExists(String shade) async {
+    try {
+      final response = await _dio.post(
+        '/v2/dataservice',
+        data: {
+          "maxPageSize": "1",
+          "targetName": "F4101",
+          "targetType": "table",
+          "dataServiceType": "BROWSE",
+          "returnControlIDs": "F4101.SEG3",
+          "query": {
+            "autoFind": true,
+            "condition": [
+              {
+                "controlId": "F4101.SEG3",
+                "operator": "EQUAL",
+                "value": [
+                  {"specialValueId": "LITERAL", "content": shade}
+                ],
+              },
+            ],
+          },
+        },
+      );
+
+      if (response.statusCode != 200) {
+        debugPrint('[SHADES] shadeExists $shade: HTTP ${response.statusCode}');
+
+        return null;
+      }
+
+      final rowset = response.data['fs_DATABROWSE_F4101']['data']['gridData']
+          ['rowset'] as List;
+
+      debugPrint('[SHADES] shadeExists $shade (F4101.SEG3, any article): '
+          '${rowset.isNotEmpty}');
+
+      return rowset.isNotEmpty;
+    } catch (e) {
+      debugPrint('[SHADES] shadeExists $shade failed: $e');
+
+      return null;
+    }
+  }
+
   /// UOMs (F4101.SEG2) under which [article] (SEG1) carries [shade] (SEG3).
   static Future<List<String>> fetchUomsForShade({
     required String article,

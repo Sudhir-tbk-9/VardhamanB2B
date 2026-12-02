@@ -375,9 +375,12 @@ class CreateSamplingOrderView extends StatelessWidget {
                                                   waitForItems:
                                                       samplingEntryController
                                                           .waitForShades,
-                                                  // The article's shades only;
-                                                  // typed text matching none
-                                                  // cannot be picked.
+                                                  // The article's shades, or a typed
+                                                  // shade JDE has (any article);
+                                                  // random text: "No record found".
+                                                  shouldEnforceList: false,
+                                                  acceptsTyped: samplingEntryController
+                                                      .isTypedShadeInJde,
                                                   emptyText: 'No record found',
                                                 ),
                                               ),
