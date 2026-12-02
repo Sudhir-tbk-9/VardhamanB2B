@@ -391,8 +391,10 @@ void main() {
     c.rxColor.value = 'RED';
     c.rxQuantity.value = '5';
     await Future<void>.delayed(const Duration(milliseconds: 200));
+    // A100's shade list, as the catalog loads it.
+    c.rxShades.assignAll(['SWT001']);
 
-    c.addDtmOrderLine();
+    await c.addDtmOrderLine();
     await Future<void>.delayed(const Duration(seconds: 1));
 
     expect(c.rxDtmOrderLines, hasLength(1));
@@ -451,8 +453,10 @@ void main() {
       c.rxA.value = '10';
       c.rxB.value = '-5';
       await Future<void>.delayed(const Duration(milliseconds: 200));
+      // A100's shade list, as the catalog loads it.
+      (c.rxShades as RxList<String>).assignAll(['SWT001']);
 
-      c.addLapdipOrderLine();
+      await c.addLapdipOrderLine();
       await Future<void>.delayed(const Duration(seconds: 1));
 
       final lines = kind == 'Labdip'
@@ -469,6 +473,43 @@ void main() {
       expect(c.rxL.value, '');
       expect(c.rxA.value, '');
       expect(c.rxB.value, '');
+    });
+
+    testWidgets('$kind Add Line refuses a typed shade JDE does not have',
+        (tester) async {
+      await pumpToasts(tester);
+
+      final dynamic c = kind == 'Labdip'
+          ? LabdipEntryController(orderNumber: 13)
+          : SamplingEntryController(orderNumber: 14);
+
+      c.rxMerchandiser.value = 'M';
+      c.rxBuyerName.value = 'B';
+      c.rxFirstLightSource.value = 'D65';
+      c.rxArticle.value = 'A100';
+      c.rxUomWithDesc.value = 'CN - Cones';
+      c.rxColor.value = 'RED';
+      await settle(tester);
+      // A100's shade list: the typed shade is not in it, and JDE (not
+      // reachable in tests) does not confirm it.
+      (c.rxShades as RxList<String>).assignAll(['SWT001']);
+      c.rxShade.value = 'NIFEJWODI';
+      await settle(tester);
+
+      await tester.runAsync(() async {
+        await c.addLapdipOrderLine();
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      });
+      await tester.pump();
+
+      final lines = kind == 'Labdip'
+          ? c.rxLabdipOrderLines as List
+          : c.rxSamplingOrderLines as List;
+
+      expect(lines, isEmpty);
+
+      // Let the toasts run out.
+      await tester.pump(const Duration(seconds: 5));
     });
   }
 

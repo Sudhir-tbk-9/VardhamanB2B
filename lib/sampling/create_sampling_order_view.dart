@@ -375,9 +375,10 @@ class CreateSamplingOrderView extends StatelessWidget {
                                                   waitForItems:
                                                       samplingEntryController
                                                           .waitForShades,
-                                                  shouldEnforceList: false,
-                                                  invalidList:
-                                                      samplingEntryController.skipShades,
+                                                  // The article's shades only;
+                                                  // typed text matching none
+                                                  // cannot be picked.
+                                                  emptyText: 'No record found',
                                                 ),
                                               ),
                                             ],

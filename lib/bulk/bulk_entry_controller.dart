@@ -307,6 +307,22 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
 
   void uomWithDescListener(String newUomWithDesc) {
     if (newUomWithDesc.isNotEmpty) {
+      final article = rxArticle.value.trim();
+
+      final uom = newUomWithDesc.split(' - ')[0].trim();
+
+      final item = catalogController.orderItems.firstWhereOrNull(
+        (row) => row.article.trim() == article && row.uom.trim() == uom,
+      );
+
+      debugPrint('[UOM TRACE] 7. UOM "$newUomWithDesc" for $article: '
+          'catalog row ${item == null ? 'NOT FOUND (Ticket etc. not filled '
+              'from the catalog)' : 'found: ticket "${item.ticket}", brand '
+              '"${item.brandDesc}", tex "${item.tex}", substrate '
+              '"${item.substrateDesc}"'}');
+    }
+
+    if (newUomWithDesc.isNotEmpty) {
       rxUom.value = newUomWithDesc.split(' - ')[0];
     } else {
       rxUom.value = '';
@@ -494,26 +510,36 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
   Future<void> _autoSelectUom(String shade) async {
     final article = rxArticle.value.trim();
 
-    final shadeUoms = await _shadeUomsFor(article);
-
-    var uoms = shadeUoms[shade] ?? <String>[];
+    // The shade's UOMs straight from JDE (F4101 Article + Shade, no UOM
+    // filter), so a UOM outside the article's catalog UOMs is found too.
+    var uoms = await Api.fetchUomsForShade(article: article, shade: shade);
 
     if (uoms.isEmpty) {
-      // Shade typed, or its UOMs unknown (Article-only fallback): ask JDE
-      // for this shade directly before reporting "UOM not found".
-      uoms = (await Api.fetchUomsForShade(article: article, shade: shade))
-          .where(uniqueFilteredUoms.contains)
-          .toList();
+      // JDE gave none (or failed): the UOMs the shade list was loaded with.
+      final shadeUoms = await _shadeUomsFor(article);
+
+      uoms = shadeUoms[shade] ?? <String>[];
+
+      debugPrint('[UOM TRACE] 5. JDE returned no UOM for $article / $shade: '
+          'fallback to the shade list UOMs [${uoms.join(', ')}]');
     }
+
+    debugPrint('[UOM TRACE] 6. $article / $shade: UOMs to use '
+        '[${uoms.join(', ')}]');
 
     if (rxShade.value != shade ||
         rxArticle.value.trim() != article ||
         (rxUom.value.trim().isNotEmpty && !rxUomLocked.value)) {
+      debugPrint('[UOM TRACE] 6. UOM not set: shade or article changed '
+          'meanwhile, or UOM "${rxUom.value.trim()}" was chosen by hand');
+
       return;
     }
 
     if (uoms.length == 1) {
       final uom = uoms.first;
+
+      debugPrint('[UOM TRACE] 6. One UOM: $uom filled and locked');
 
       rxShadeUomChoices.clear();
 
@@ -538,6 +564,9 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
     _autoUomShade = null;
 
     if (uoms.isEmpty) {
+      debugPrint('[UOM TRACE] 6. No UOM for $article / $shade: '
+          '"UOM not found"');
+
       rxShadeUomChoices.clear();
 
       if (shade == _shadeCarriedOver) {
@@ -566,6 +595,9 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
 
     // Keep the shade when the chosen UOM resets the shade list.
     _shadeToKeep = shade;
+
+    debugPrint('[UOM TRACE] 6. Several UOMs [${uoms.join(', ')}]: the user '
+        'chooses one');
 
     rxShadeUomChoices.assignAll(uoms);
 
