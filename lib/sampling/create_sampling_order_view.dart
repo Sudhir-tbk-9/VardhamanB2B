@@ -217,6 +217,8 @@ class CreateSamplingOrderView extends StatelessWidget {
                                                 .rxMerchandiser,
                                             searchList: samplingEntryController
                                                 .rxMerchandisers,
+                                            waitForItems: samplingEntryController.waitForMerchandisers,
+                                            readSearchList: () => samplingEntryController.rxMerchandisers,
                                             shouldEnforceList: false,
                                             hasError: samplingEntryController
                                                 .merchandiserHasError,
@@ -240,6 +242,8 @@ class CreateSamplingOrderView extends StatelessWidget {
                                                   searchList:
                                                       samplingEntryController
                                                           .buyerNames,
+                                                  waitForItems: samplingEntryController.waitForBuyers,
+                                                  readSearchList: () => samplingEntryController.buyerNames,
                                                 ),
                                               ),
                                               if (samplingEntryController
@@ -418,6 +422,8 @@ class CreateSamplingOrderView extends StatelessWidget {
                                                   searchList:
                                                       samplingEntryController
                                                           .uniqueFilteredBrands,
+                                                  waitForItems: samplingEntryController.catalogController.waitForOrderItems,
+                                                  readSearchList: () => samplingEntryController.uniqueFilteredBrands,
                                                 ),
                                               ),
                                             ],
@@ -437,6 +443,8 @@ class CreateSamplingOrderView extends StatelessWidget {
                                                   searchList:
                                                       samplingEntryController
                                                           .uniqueFilteredTexs,
+                                                  waitForItems: samplingEntryController.catalogController.waitForOrderItems,
+                                                  readSearchList: () => samplingEntryController.uniqueFilteredTexs,
                                                 ),
                                               ),
                                               SizedBox(width: 8),
@@ -453,6 +461,8 @@ class CreateSamplingOrderView extends StatelessWidget {
                                                   searchList:
                                                       samplingEntryController
                                                           .uniqueFilteredSubstrates,
+                                                  waitForItems: samplingEntryController.catalogController.waitForOrderItems,
+                                                  readSearchList: () => samplingEntryController.uniqueFilteredSubstrates,
                                                 ),
                                               ),
                                             ],

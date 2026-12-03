@@ -355,6 +355,8 @@ class CreateBulkOrderView extends StatelessWidget {
                                   labelText: 'Merchandiser',
                                   rxString: bulkEntryController.rxMerchandiser,
                                   searchList: bulkEntryController.rxMerchandisers,
+                                  waitForItems: bulkEntryController.waitForMerchandisers,
+                                  readSearchList: () => bulkEntryController.rxMerchandisers,
                                   shouldEnforceList: false,
                                   hasError:
                                       bulkEntryController.merchandiserHasError,
@@ -371,6 +373,8 @@ class CreateBulkOrderView extends StatelessWidget {
                                         rxString: bulkEntryController.rxBuyerName,
                                         searchList:
                                             bulkEntryController.buyerNames,
+                                        waitForItems: bulkEntryController.waitForBuyers,
+                                        readSearchList: () => bulkEntryController.buyerNames,
                                         inputFormatters: [capitalFormatter],
                                       ),
                                     ),
