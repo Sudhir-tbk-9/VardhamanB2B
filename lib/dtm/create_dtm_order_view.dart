@@ -283,6 +283,8 @@ class CreateDtmOrderView extends StatelessWidget {
                                 labelText: 'Merchandiser',
                                 rxString: dtmEntryController.rxMerchandiser,
                                 searchList: dtmEntryController.rxMerchandisers,
+                                waitForItems: dtmEntryController.waitForMerchandisers,
+                                readSearchList: () => dtmEntryController.rxMerchandisers,
                                 shouldEnforceList: false,
                                 hasError:
                                     dtmEntryController.merchandiserHasError,
@@ -298,6 +300,8 @@ class CreateDtmOrderView extends StatelessWidget {
                                       isRequired: true,
                                       rxString: dtmEntryController.rxBuyerName,
                                       searchList: dtmEntryController.buyerNames,
+                                      waitForItems: dtmEntryController.waitForBuyers,
+                                      readSearchList: () => dtmEntryController.buyerNames,
                                       inputFormatters: [capitalFormatter],
                                     ),
                                   ),

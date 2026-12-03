@@ -447,7 +447,7 @@ class Api {
       {required String orderNumber, required String mobileNumber}) async {
     try {
       await _dio.post(
-        '/orchestrator/ORCH55_SendSMSNotification',
+        '/orchestrator/ORCH55_SendSMSNotification_B2B', // for PY and PD
         data: {
           "OrderNumber": orderNumber,
           "Mobilenumber": mobileNumber,

@@ -216,6 +216,8 @@ class CreateLabdipOrderView extends StatelessWidget {
                                                 .rxMerchandiser,
                                             searchList: labdipEntryController
                                                 .rxMerchandisers,
+                                            waitForItems: labdipEntryController.waitForMerchandisers,
+                                            readSearchList: () => labdipEntryController.rxMerchandisers,
                                             shouldEnforceList: false,
                                             hasError: labdipEntryController
                                                 .merchandiserHasError,
@@ -237,6 +239,8 @@ class CreateLabdipOrderView extends StatelessWidget {
                                                   searchList:
                                                       labdipEntryController
                                                           .buyerNames,
+                                                  waitForItems: labdipEntryController.waitForBuyers,
+                                                  readSearchList: () => labdipEntryController.buyerNames,
                                                 ),
                                               ),
                                               if (labdipEntryController
@@ -406,6 +410,8 @@ class CreateLabdipOrderView extends StatelessWidget {
                                                   searchList:
                                                       labdipEntryController
                                                           .uniqueFilteredBrands,
+                                                  waitForItems: labdipEntryController.catalogController.waitForOrderItems,
+                                                  readSearchList: () => labdipEntryController.uniqueFilteredBrands,
                                                 ),
                                               ),
                                             ],
@@ -424,6 +430,8 @@ class CreateLabdipOrderView extends StatelessWidget {
                                                   searchList:
                                                       labdipEntryController
                                                           .uniqueFilteredTexs,
+                                                  waitForItems: labdipEntryController.catalogController.waitForOrderItems,
+                                                  readSearchList: () => labdipEntryController.uniqueFilteredTexs,
                                                 ),
                                               ),
                                               SizedBox(width: 8),
@@ -438,6 +446,8 @@ class CreateLabdipOrderView extends StatelessWidget {
                                                       .rxSubstrate,
                                                   searchList: labdipEntryController
                                                       .uniqueFilteredSubstrates,
+                                                  waitForItems: labdipEntryController.catalogController.waitForOrderItems,
+                                                  readSearchList: () => labdipEntryController.uniqueFilteredSubstrates,
                                                 ),
                                               ),
                                             ],

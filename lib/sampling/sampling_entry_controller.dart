@@ -85,6 +85,27 @@ class SamplingEntryController extends GetxController {
 
   final _rxBuyerInfos = <BuyerInfo>[].obs;
 
+  /// The Buyers and Merchandisers being loaded (onInit).
+  Future<void>? _buyersLoading;
+
+  Future<void>? _merchandisersLoading;
+
+  /// For the Buyer field opened before the buyers loaded: waits for them
+  /// (the field shows its spinner) instead of showing "No record found".
+  Future<void> waitForBuyers() => _waitForList(_buyersLoading, 'Buyers');
+
+  /// For the Merchandiser field opened before the merchandisers loaded.
+  Future<void> waitForMerchandisers() =>
+      _waitForList(_merchandisersLoading, 'Merchandisers');
+
+  static Future<void> _waitForList(Future<void>? loading, String what) async {
+    try {
+      await loading;
+    } catch (e) {
+      debugPrint('[LISTS] $what did not load: $e');
+    }
+  }
+
   final rxBillingType = 'Branch'.obs;
 
   final billingTypes = ['Branch', 'Plant'];
@@ -187,11 +208,11 @@ class SamplingEntryController extends GetxController {
       },
     );
 
-    Api.fetchBuyerInfos().then(
+    _buyersLoading = Api.fetchBuyerInfos().then(
       (buyerInfos) => _rxBuyerInfos.addAll(buyerInfos),
     );
 
-    Api.fetchMerchandiserNames(
+    _merchandisersLoading = Api.fetchMerchandiserNames(
             soldToNumber: _userController.rxUserDetail.value.soldToNumber)
         .then(
       (merchandiserNames) => rxMerchandisers.addAll(merchandiserNames),
@@ -277,7 +298,11 @@ class SamplingEntryController extends GetxController {
 
     _shadeToKeep = null;
 
-    _resetShade(keepShade: shadeToKeep ?? '');
+    // UOM cleared by the user: the Shade stays, so a UOM can be picked again.
+    final keepOnUomCleared =
+        newUomWithDesc.isEmpty && shadeToKeep == null ? rxShade.value : '';
+
+    _resetShade(keepShade: shadeToKeep ?? keepOnUomCleared);
 
     if (shadeToKeep != null) {
       shadeListener(shadeToKeep);
@@ -726,10 +751,8 @@ class SamplingEntryController extends GetxController {
       rxTex.value = '';
       rxTicket.value = '';
     } else if (hashCode == rxUom.hashCode && rxUom.value.isEmpty) {
-      rxArticle.value = '';
-      rxBrand.value = '';
-      rxSubstrate.value = '';
-      rxTex.value = '';
+      // UOM cleared: Article and the fields filled from it stay; only the
+      // Ticket, which follows the UOM, goes blank.
       rxTicket.value = '';
     } else if (hashCode == rxBrand.hashCode && rxBrand.value.isEmpty) {
       rxArticle.value = '';
