@@ -3659,10 +3659,10 @@ class Api {
         "walletClientCode": "WT-1573", // for PD
         // "walletClientCode": "WT-2519", // for PY
         "apiReqFor": "status",
-        "ReceiptNumber": {
-          "txn-id": receiptNumber,
-        }
-        // "ReceiptNumber": "txn-id=$receiptNumber|"
+        // "ReceiptNumber": {
+        //   "txn-id": receiptNumber,
+        // }
+        "ReceiptNumber": "txn-id=$receiptNumber|" // for PY and PD
       };
 
       logPayment(
