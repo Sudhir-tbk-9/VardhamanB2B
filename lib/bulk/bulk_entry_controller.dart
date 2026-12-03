@@ -8,6 +8,7 @@ import 'package:get/get.dart';
 import 'package:toastification/toastification.dart';
 import 'package:vardhman_b2b/common/order_quantity_log.dart';
 import 'package:vardhman_b2b/api/api.dart';
+import 'package:vardhman_b2b/common/shade_jde_check.dart';
 import 'package:vardhman_b2b/common/shade_uom_lookup.dart';
 import 'package:vardhman_b2b/api/buyer_info.dart';
 import 'package:vardhman_b2b/api/item_catalog_info.dart';
@@ -348,17 +349,22 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
   /// Shade field offers); typed text that matches none is not a shade.
   bool get isShadeOfArticle => rxShades.contains(rxShade.value.trim());
 
-  /// Only a shade from the article's list is taken (no free text).
-  void _showShadeNotOfArticle() {
-    toastification.show(
-      autoCloseDuration: Duration(seconds: 4),
-      primaryColor: VardhmanColors.red,
-      title: Text(
-        'Shade ${rxShade.value.trim()} is not available for article '
-        '${rxArticle.value.trim()}. Pick one from the list.',
-      ),
-    );
-  }
+  /// Typed shades: taken when JDE has them under any article, mapped to the
+  /// article or not; random text is refused.
+  final _shadeCheck = ShadeJdeCheck(blockSwt: true);
+
+  /// For the Shade dropdown: typed text is offered only when JDE has it, so
+  /// random text shows "No record found".
+  Future<bool> isTypedShadeInJde(String shade) =>
+      _shadeCheck.offersTyped(shade);
+
+  /// The Shade may go on a line: one of the article's shades, or a JDE
+  /// shade. Random text is refused with a message.
+  Future<bool> _checkShadeForLine() => _shadeCheck.allowsForLine(
+        shade: rxShade.value,
+        article: rxArticle.value.trim(),
+        articleShades: rxShades,
+      );
 
   void resetShade({String keepShade = ''}) {
     rxShade.value = keepShade;
@@ -507,6 +513,45 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
   /// the shade in the JDE item master (F4101 SEG1/SEG2/SEG3, SRP1 IND/SPE).
   /// One UOM: filled and locked. Several: offered as the only choices.
   /// None: "UOM not found", field stays editable.
+  /// A typed shade that is not one of the article's shades and has no UOM
+  /// for the article in JDE: kept when JDE has it under another article,
+  /// with the UOM picked from the article's UOMs (true); random text is
+  /// cleared with a message (true). False when the shade is gone or changed
+  /// meanwhile.
+  Future<bool> _keepTypedJdeShade(String shade) async {
+    final article = rxArticle.value.trim();
+
+    final exists = await _shadeCheck.isJdeShade(shade);
+
+    if (rxShade.value != shade || rxArticle.value.trim() != article) {
+      return true;
+    }
+
+    if (exists == true) {
+      debugPrint('[UOM TRACE] 6. $shade is in JDE but not mapped to '
+          '$article: kept, the user picks the UOM');
+
+      // Keep the shade when the chosen UOM resets the shade list.
+      _shadeToKeep = shade;
+
+      ShadeJdeCheck.showNotMapped(shade, article);
+
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => uomDropdownKey.currentState?.openDropDownSearch(),
+      );
+
+      return true;
+    }
+
+    debugPrint('[SHADES] $shade is not in JDE: cleared');
+
+    rxShade.value = '';
+
+    ShadeJdeCheck.showNotFound(shade, couldNotCheck: exists == null);
+
+    return true;
+  }
+
   Future<void> _autoSelectUom(String shade) async {
     final article = rxArticle.value.trim();
 
@@ -570,6 +615,12 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
           '"UOM not found"');
 
       rxShadeUomChoices.clear();
+
+      if (!rxShades.contains(shade) && await _keepTypedJdeShade(shade)) {
+        _shadeCarriedOver = null;
+
+        return;
+      }
 
       if (shade == _shadeCarriedOver) {
         // Shade kept from the previous article does not exist for this one.
@@ -980,7 +1031,7 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
     return inputsInError.isEmpty;
   }
 
-  void addBulkOrderLine() {
+  Future<void> addBulkOrderLine() async {
     if (!validateInputs()) {
       // toastification.show(
       //   autoCloseDuration: Duration(seconds: 3),
@@ -993,8 +1044,8 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
         primaryColor: VardhmanColors.red,
         title: Text(DirectDeliveryTc.onlyRArticlesMessage),
       );
-    } else if (!isShadeOfArticle) {
-      _showShadeNotOfArticle();
+    } else if (!await _checkShadeForLine()) {
+      // Neither the article's shade nor a JDE shade: message shown.
     } else if (rxBulkOrderLines.any(
       (bulkOrderLine) =>
           bulkOrderLine.article == rxArticle.value &&
@@ -1050,7 +1101,7 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
   String get buyerOrOtherName =>
       isOtherBuyer ? rxOtherBuyerName.value : rxBuyerName.value;
 
-  void updateBulkOrderLine() {
+  Future<void> updateBulkOrderLine() async {
     final selectedBulkOrderLine = rxSelectedBulkOrderLines.first;
 
     if (!validateInputs()) {
@@ -1065,8 +1116,8 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
         primaryColor: VardhmanColors.red,
         title: Text(DirectDeliveryTc.onlyRArticlesMessage),
       );
-    } else if (!isShadeOfArticle) {
-      _showShadeNotOfArticle();
+    } else if (!await _checkShadeForLine()) {
+      // Neither the article's shade nor a JDE shade: message shown.
     } else if (rxBulkOrderLines.any(
       (bulkOrderLine) =>
           bulkOrderLine != selectedBulkOrderLine &&

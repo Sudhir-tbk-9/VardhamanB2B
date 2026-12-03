@@ -26,7 +26,13 @@ class CatalogSearchField extends StatelessWidget {
     this.emptyText,
     this.waitForItems,
     this.readSearchList,
+    this.acceptsTyped,
   });
+
+  /// With [shouldEnforceList] off: typed text not in the list is offered
+  /// only when this says yes (a Shade JDE has), so random text shows
+  /// [emptyText] instead of becoming an option.
+  final Future<bool> Function(String typed)? acceptsTyped;
 
   /// Awaited before the list is read when the field opens: a list still
   /// loading (the Shades of a just picked Article, the Articles while the
@@ -198,6 +204,16 @@ class CatalogSearchField extends StatelessWidget {
                               if (shouldEnforceList ||
                                   invalidList.contains(trimmedSearchText)) {
                                 return list;
+                              } else if (acceptsTyped != null) {
+                                final isOffered =
+                                    trimmedSearchText.isNotEmpty &&
+                                        !list.contains(trimmedSearchText) &&
+                                        await acceptsTyped!(trimmedSearchText);
+
+                                return [
+                                  if (isOffered) trimmedSearchText,
+                                  ...list
+                                ];
                               } else {
                                 return [
                                   if (trimmedSearchText.isNotEmpty &&
