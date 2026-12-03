@@ -115,15 +115,4 @@ class ShadeJdeCheck {
       ),
     );
   }
-
-  static void showNotMapped(String shade, String article) {
-    toastification.show(
-      autoCloseDuration: Duration(seconds: 4),
-      primaryColor: VardhmanColors.orange,
-      title: Text(
-        'Shade $shade is not mapped to article $article. '
-        'Please choose the UOM',
-      ),
-    );
-  }
 }

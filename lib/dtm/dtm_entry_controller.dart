@@ -476,8 +476,6 @@ class DtmEntryController extends GetxController with DirectDeliveryTc {
       // Keep the shade when the chosen UOM resets the shade list.
       _shadeToKeep = shade;
 
-      ShadeJdeCheck.showNotMapped(shade, article);
-
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => uomDropdownKey.currentState?.openDropDownSearch(),
       );
