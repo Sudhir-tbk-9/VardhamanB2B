@@ -77,6 +77,25 @@ class LabdipController extends GetxController
 
   final rxOrderDetailLines = <OrderDetailLine>[].obs;
 
+  /// Line numbers ticked in Order Details for Reorder.
+  final rxReorderLineNumbers = <double>{}.obs;
+
+  void toggleReorderLine(OrderDetailLine line, bool isSelected) {
+    if (isSelected) {
+      rxReorderLineNumbers.add(line.lineNumber);
+    } else {
+      rxReorderLineNumbers.remove(line.lineNumber);
+    }
+  }
+
+  /// The order's lines "Reorder all" orders again: those the table lists.
+  List<OrderDetailLine> get reorderableLines => rxOrderDetailLines.toList();
+
+  /// The order's lines ticked for Reorder, in table order.
+  List<OrderDetailLine> get reorderSelectedLines => reorderableLines
+      .where((line) => rxReorderLineNumbers.contains(line.lineNumber))
+      .toList();
+
   final rxOrderDetailFeedbackMap = <OrderDetailLine, LabdipFeedback>{}.obs;
 
   final rxLabdipFeedbacks = <LabdipFeedback>[].obs;
@@ -177,6 +196,8 @@ class LabdipController extends GetxController
     rxOrderDetailLines.clear();
 
     rxOrderDetailFeedbackMap.clear();
+
+    rxReorderLineNumbers.clear();
 
     final selectedOrderHeaderLine = rxSelectedOrderHeaderLine.value;
 

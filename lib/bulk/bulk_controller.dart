@@ -75,6 +75,22 @@ class BulkController extends GetxController with OrderListFilters {
 
   final rxSelectedOrderDetailLinesReasonMap = <OrderDetailLine, String>{}.obs;
 
+  /// Line numbers ticked in Order Details for Reorder.
+  final rxReorderLineNumbers = <double>{}.obs;
+
+  void toggleReorderLine(OrderDetailLine line, bool isSelected) {
+    if (isSelected) {
+      rxReorderLineNumbers.add(line.lineNumber);
+    } else {
+      rxReorderLineNumbers.remove(line.lineNumber);
+    }
+  }
+
+  /// The order's lines ticked for Reorder, in table order.
+  List<OrderDetailLine> get reorderSelectedLines => primaryOrderDetailLines
+      .where((line) => rxReorderLineNumbers.contains(line.lineNumber))
+      .toList();
+
   final Database _database = Get.find<Database>();
 
   final UserController _userController =
@@ -154,6 +170,8 @@ class BulkController extends GetxController with OrderListFilters {
     rxOrderDetailLines.clear();
 
     rxSelectedOrderDetailLinesReasonMap.clear();
+
+    rxReorderLineNumbers.clear();
 
     final selectedOrderHeaderLine = rxSelectedOrderHeaderLine.value;
 

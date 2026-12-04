@@ -8,6 +8,7 @@ import 'package:toastification/toastification.dart';
 import 'package:vardhman_b2b/common/order_quantity_log.dart';
 import 'package:vardhman_b2b/api/api.dart';
 import 'package:vardhman_b2b/common/shade_jde_check.dart';
+import 'package:vardhman_b2b/orders/order_line_payload.dart';
 import 'package:vardhman_b2b/common/shade_uom_lookup.dart';
 import 'package:vardhman_b2b/api/buyer_info.dart';
 import 'package:vardhman_b2b/api/item_catalog_info.dart';
@@ -800,16 +801,15 @@ class DtmEntryController extends GetxController with DirectDeliveryTc {
       rxFirstLightSource.value.isNotEmpty &&
       rxArticle.value.isNotEmpty;
 
-  String get _colorRemark => [
-        if (rxSecondLightSource.value.trim().isNotEmpty)
-          rxSecondLightSource.value,
-        if (rxColor.value.trim().isNotEmpty) rxColor.value,
+  String get _colorRemark => orderLineColorRemark(
+        secondLightSource: rxSecondLightSource.value,
+        colorName: rxColor.value,
         // The remark typed, with "TC Required" for a TC line.
-        if (lineRemark.isNotEmpty) lineRemark,
-        if (rxL.value.trim().isNotEmpty) rxL.value,
-        if (rxRequestType.value.isNotEmpty) rxRequestType.value,
-        if (rxEndUse.value.isNotEmpty) rxEndUse.value,
-      ].join('|');
+        remark: lineRemark,
+        l: rxL.value,
+        requestType: rxRequestType.value,
+        endUse: rxEndUse.value,
+      );
 
   int get _lastLineNumber => rxDtmOrderLines.lastOrNull?.lineNumber ?? 0;
 
@@ -1192,35 +1192,13 @@ class DtmEntryController extends GetxController with DirectDeliveryTc {
     }
 
     if (firstPoDocLine != null) {
-      String emails = await Api.fetchBulkDtmEmailAddresses();
-      await Api.uploadMediaAttachment(
+      await uploadPoDocument(
+        orderNumber: submitDtmOrderNumber,
+        b2bOrderNumber: 'B2BD$submitDtmOrderNumber',
         fileBytes: firstPoDocLine.poFileBytes!,
         fileName: firstPoDocLine.poFileName,
-        moKey:
-            'QTX|QT|||$submitDtmOrderNumber|${_userController.rxUserDetail.value.soldToNumber}|1001|',
-        moStructure: 'GT00092',
-        version: 'VYTL0016',
-        formName: 'P00092_W00092D',
-      );
-
-      await Api.supplementalDataEntry(
-        databaseCode: 'QTX',
-        dataType: 'QT',
-        orderNumber: submitDtmOrderNumber,
-        lineNumber: 1001,
-        b2bOrderNumber: 'B2BD$submitDtmOrderNumber',
         soldToNumber: _userController.rxUserDetail.value.soldToNumber,
         userName: _userController.rxUserDetail.value.name,
-      );
-
-      await Api.supplementalDataWrapper(
-        databaseCode: 'QTX',
-        dataType: 'QT',
-        orderNumber: submitDtmOrderNumber,
-        lineNumber: 1001,
-        soldTo: _userController.rxUserDetail.value.soldToNumber,
-        emailAddresses: emails,
-        fileType: 'PO Document',
       );
     }
 

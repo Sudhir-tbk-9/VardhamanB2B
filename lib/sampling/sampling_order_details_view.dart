@@ -16,6 +16,8 @@ import 'package:vardhman_b2b/constants.dart';
 import 'package:vardhman_b2b/sampling/sampling_feedback_dialog.dart';
 import 'package:vardhman_b2b/sampling/sampling_controller.dart';
 import 'package:vardhman_b2b/orders/order_review_controller.dart';
+import 'package:vardhman_b2b/orders/reorder/reorder_controller.dart';
+import 'package:vardhman_b2b/orders/reorder/reorder_dialog.dart';
 import 'package:vardhman_b2b/common/table_header.dart';
 
 class SamplingOrderDetailsView extends StatelessWidget {
@@ -47,9 +49,12 @@ class SamplingOrderDetailsView extends StatelessWidget {
             children: <Widget>[
               HeaderView(
                 elevation: 4,
-                trailing: samplingController.rxOrderDetailFeedbackMap.isEmpty
-                    ? null
-                    : PrimaryButton(
+                trailing: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    if (samplingController.rxOrderDetailFeedbackMap.isNotEmpty)
+                      PrimaryButton(
                         text: 'Submit Feedback',
                         onPressed: () async {
                           var hasFeedbacks = await samplingController
@@ -68,6 +73,28 @@ class SamplingOrderDetailsView extends StatelessWidget {
                           }
                         },
                       ),
+                    if (samplingController.rxSelectedOrderHeaderLine.value !=
+                            null &&
+                        samplingController.reorderableLines.isNotEmpty)
+                      ReorderButtons(
+                        selectedCount:
+                            samplingController.reorderSelectedLines.length,
+                        // The line's own shade, as ordered before.
+                        onReorderAll: () => openReorderDialog(
+                          type: ReorderType.sampling,
+                          header: samplingController
+                              .rxSelectedOrderHeaderLine.value!,
+                          lines: samplingController.reorderableLines,
+                        ),
+                        onReorderSelected: () => openReorderDialog(
+                          type: ReorderType.sampling,
+                          header: samplingController
+                              .rxSelectedOrderHeaderLine.value!,
+                          lines: samplingController.reorderSelectedLines,
+                        ),
+                      ),
+                  ],
+                ),
                 title: DefaultTextStyle(
                   style: TextStyle(
                     fontSize: 14,
@@ -116,11 +143,17 @@ class SamplingOrderDetailsView extends StatelessWidget {
                                 color: VardhmanColors.darkGrey, width: 0.2),
                           ),
                           headingCheckboxTheme: CheckboxThemeData(
+                            // Only the 18 px box, no larger tap area, so it fits.
+                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
                             fillColor: WidgetStatePropertyAll(Colors.white),
                             checkColor:
                                 WidgetStatePropertyAll(VardhmanColors.red),
                           ),
                           datarowCheckboxTheme: CheckboxThemeData(
+                            // Only the 18 px box, no larger tap area, so it fits.
+                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
                             fillColor: WidgetStatePropertyAll(Colors.white),
                             checkColor:
                                 WidgetStatePropertyAll(VardhmanColors.red),
@@ -129,9 +162,12 @@ class SamplingOrderDetailsView extends StatelessWidget {
                             color: VardhmanColors.darkGrey,
                             fontSize: 13,
                           ),
-                          checkboxHorizontalMargin: 0,
-                          horizontalMargin: 0,
-                          showCheckboxColumn: false,
+                          // The Reorder tick box column: DataTable2 sizes it from
+                          // horizontalMargin (margin + box + margin / 2), so that sets the
+                          // room on both sides and the box stays inside its column.
+                          horizontalMargin: 16,
+                          // Tick lines to reorder them.
+                          showCheckboxColumn: true,
                           headingRowHeight: 60,
                           dataRowHeight: 60,
                           headingRowDecoration: TableHeader.decoration,
@@ -340,6 +376,12 @@ class SamplingOrderDetailsView extends StatelessWidget {
                               }
 
                               return DataRow(
+                                selected: samplingController.rxReorderLineNumbers
+                                    .contains(orderDetailLine.lineNumber),
+                                onSelectChanged: (isSelected) => samplingController.toggleReorderLine(
+                                      orderDetailLine,
+                                      isSelected ?? false,
+                                    ),
                                 color: WidgetStatePropertyAll(
                                   index.isEven
                                       ? Colors.white

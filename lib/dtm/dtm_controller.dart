@@ -75,6 +75,31 @@ class DtmController extends GetxController with OrderListFilters {
 
   final rxSelectedOrderDetailLinesReasonMap = <OrderDetailLine, String>{}.obs;
 
+  /// Line numbers ticked in Order Details for Reorder.
+  final rxReorderLineNumbers = <double>{}.obs;
+
+  void toggleReorderLine(OrderDetailLine line, bool isSelected) {
+    if (isSelected) {
+      rxReorderLineNumbers.add(line.lineNumber);
+    } else {
+      rxReorderLineNumbers.remove(line.lineNumber);
+    }
+  }
+
+  /// A DTM line is reordered with its matched final shade, so only a line
+  /// JDE has matched can be reordered.
+  bool canReorder(OrderDetailLine line) =>
+      lineValuesOf(line).finalShade.isNotEmpty;
+
+  /// The order's matched lines, all of which "Reorder all" orders again.
+  List<OrderDetailLine> get reorderableLines =>
+      primaryOrderDetailLines.where(canReorder).toList();
+
+  /// The order's lines ticked for Reorder, in table order.
+  List<OrderDetailLine> get reorderSelectedLines => reorderableLines
+      .where((line) => rxReorderLineNumbers.contains(line.lineNumber))
+      .toList();
+
   final Database _database = Get.find<Database>();
 
   final UserController _userController =
@@ -154,6 +179,8 @@ class DtmController extends GetxController with OrderListFilters {
     rxOrderDetailLines.clear();
 
     rxSelectedOrderDetailLinesReasonMap.clear();
+
+    rxReorderLineNumbers.clear();
 
     final selectedOrderHeaderLine = rxSelectedOrderHeaderLine.value;
 

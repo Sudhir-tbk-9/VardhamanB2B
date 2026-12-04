@@ -14,6 +14,8 @@ import 'package:vardhman_b2b/constants.dart';
 import 'package:vardhman_b2b/labdip/feedback_dialog.dart';
 import 'package:vardhman_b2b/labdip/labdip_controller.dart';
 import 'package:vardhman_b2b/orders/order_review_controller.dart';
+import 'package:vardhman_b2b/orders/reorder/reorder_controller.dart';
+import 'package:vardhman_b2b/orders/reorder/reorder_dialog.dart';
 import 'package:vardhman_b2b/common/table_header.dart';
 
 class LabdipOrderDetailsView extends StatelessWidget {
@@ -44,14 +46,38 @@ class LabdipOrderDetailsView extends StatelessWidget {
             children: <Widget>[
               HeaderView(
                 elevation: 4,
-                trailing: labdipController.rxOrderDetailFeedbackMap.isEmpty
-                    ? null
-                    : PrimaryButton(
+                trailing: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    if (labdipController.rxOrderDetailFeedbackMap.isNotEmpty)
+                      PrimaryButton(
                         text: 'Submit Feedback',
                         onPressed: () async {
                           Get.dialog(FeedbackDialog());
                         },
                       ),
+                    if (labdipController.rxSelectedOrderHeaderLine.value !=
+                            null &&
+                        labdipController.reorderableLines.isNotEmpty)
+                      ReorderButtons(
+                        selectedCount:
+                            labdipController.reorderSelectedLines.length,
+                        onReorderAll: () => openReorderDialog(
+                          type: ReorderType.labdip,
+                          header:
+                              labdipController.rxSelectedOrderHeaderLine.value!,
+                          lines: labdipController.reorderableLines,
+                        ),
+                        onReorderSelected: () => openReorderDialog(
+                          type: ReorderType.labdip,
+                          header:
+                              labdipController.rxSelectedOrderHeaderLine.value!,
+                          lines: labdipController.reorderSelectedLines,
+                        ),
+                      ),
+                  ],
+                ),
                 title: DefaultTextStyle(
                   style: TextStyle(
                     fontSize: 14,
@@ -100,11 +126,17 @@ class LabdipOrderDetailsView extends StatelessWidget {
                                 color: VardhmanColors.darkGrey, width: 0.2),
                           ),
                           headingCheckboxTheme: CheckboxThemeData(
+                            // Only the 18 px box, no larger tap area, so it fits.
+                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
                             fillColor: WidgetStatePropertyAll(Colors.white),
                             checkColor:
                                 WidgetStatePropertyAll(VardhmanColors.red),
                           ),
                           datarowCheckboxTheme: CheckboxThemeData(
+                            // Only the 18 px box, no larger tap area, so it fits.
+                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
                             fillColor: WidgetStatePropertyAll(Colors.white),
                             checkColor:
                                 WidgetStatePropertyAll(VardhmanColors.red),
@@ -113,9 +145,12 @@ class LabdipOrderDetailsView extends StatelessWidget {
                             color: VardhmanColors.darkGrey,
                             fontSize: 13,
                           ),
-                          checkboxHorizontalMargin: 0,
-                          horizontalMargin: 0,
-                          showCheckboxColumn: false,
+                          // The Reorder tick box column: DataTable2 sizes it from
+                          // horizontalMargin (margin + box + margin / 2), so that sets the
+                          // room on both sides and the box stays inside its column.
+                          horizontalMargin: 16,
+                          // Tick lines to reorder them.
+                          showCheckboxColumn: true,
                           headingRowHeight: 60,
                           dataRowHeight: 60,
                           headingRowDecoration: TableHeader.decoration,
@@ -245,6 +280,12 @@ class LabdipOrderDetailsView extends StatelessWidget {
                                   orderReviewController.getUomDescription(uom);
 
                               return DataRow(
+                                selected: labdipController.rxReorderLineNumbers
+                                    .contains(orderDetailLine.lineNumber),
+                                onSelectChanged: (isSelected) => labdipController.toggleReorderLine(
+                                      orderDetailLine,
+                                      isSelected ?? false,
+                                    ),
                                 color: WidgetStatePropertyAll(
                                   index.isEven
                                       ? Colors.white

@@ -1816,6 +1816,13 @@ class Api {
 
         final orderDetailDatas = response.data["OrderDetail"] as List? ?? [];
 
+        // Debug runs only: every field JDE returns for one line, to find
+        // where a line's Color/Style No. could be read back (Reorder).
+        if (kDebugMode && orderDetailDatas.isNotEmpty) {
+          debugPrint('[ORDERS] Order $orderNumber, raw first line: '
+              '${jsonEncode(orderDetailDatas.first)}');
+        }
+
         for (var orderDetailData in orderDetailDatas) {
           // One malformed line must not drop the other lines.
           try {

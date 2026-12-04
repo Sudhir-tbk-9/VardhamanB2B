@@ -12,6 +12,8 @@ import 'package:vardhman_b2b/common/vardhman_loader.dart';
 import 'package:vardhman_b2b/constants.dart';
 import 'package:vardhman_b2b/bulk/bulk_controller.dart';
 import 'package:vardhman_b2b/orders/order_review_controller.dart';
+import 'package:vardhman_b2b/orders/reorder/reorder_controller.dart';
+import 'package:vardhman_b2b/orders/reorder/reorder_dialog.dart';
 import 'package:vardhman_b2b/common/table_header.dart';
 
 class BulkOrderDetailsView extends StatelessWidget {
@@ -39,6 +41,26 @@ class BulkOrderDetailsView extends StatelessWidget {
             children: <Widget>[
               HeaderView(
                 elevation: 4,
+                trailing: bulkController.rxSelectedOrderHeaderLine.value ==
+                            null ||
+                        bulkController.primaryOrderDetailLines.isEmpty
+                    ? null
+                    : ReorderButtons(
+                        selectedCount:
+                            bulkController.reorderSelectedLines.length,
+                        onReorderAll: () => openReorderDialog(
+                          type: ReorderType.bulk,
+                          header:
+                              bulkController.rxSelectedOrderHeaderLine.value!,
+                          lines: bulkController.primaryOrderDetailLines,
+                        ),
+                        onReorderSelected: () => openReorderDialog(
+                          type: ReorderType.bulk,
+                          header:
+                              bulkController.rxSelectedOrderHeaderLine.value!,
+                          lines: bulkController.reorderSelectedLines,
+                        ),
+                      ),
                 title: DefaultTextStyle(
                   style: TextStyle(
                     fontSize: 14,
@@ -84,11 +106,17 @@ class BulkOrderDetailsView extends StatelessWidget {
                                 color: VardhmanColors.darkGrey, width: 0.2),
                           ),
                           headingCheckboxTheme: CheckboxThemeData(
+                            // Only the 18 px box, no larger tap area, so it fits.
+                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
                             fillColor: WidgetStatePropertyAll(Colors.white),
                             checkColor:
                                 WidgetStatePropertyAll(VardhmanColors.red),
                           ),
                           datarowCheckboxTheme: CheckboxThemeData(
+                            // Only the 18 px box, no larger tap area, so it fits.
+                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
                             fillColor: WidgetStatePropertyAll(Colors.white),
                             checkColor:
                                 WidgetStatePropertyAll(VardhmanColors.red),
@@ -97,9 +125,12 @@ class BulkOrderDetailsView extends StatelessWidget {
                             color: VardhmanColors.darkGrey,
                             fontSize: 13,
                           ),
-                          checkboxHorizontalMargin: 0,
-                          horizontalMargin: 0,
-                          showCheckboxColumn: false,
+                          // The Reorder tick box column: DataTable2 sizes it from
+                          // horizontalMargin (margin + box + margin / 2), so that sets the
+                          // room on both sides and the box stays inside its column.
+                          horizontalMargin: 16,
+                          // Tick lines to reorder them.
+                          showCheckboxColumn: true,
                           headingRowHeight: 60,
                           dataRowHeight: 60,
                           headingRowDecoration: TableHeader.decoration,
@@ -249,6 +280,13 @@ class BulkOrderDetailsView extends StatelessWidget {
                                   orderReviewController.getUomDescription(uom);
 
                               return DataRow(
+                                selected: bulkController.rxReorderLineNumbers
+                                    .contains(orderDetail.lineNumber),
+                                onSelectChanged: (isSelected) =>
+                                    bulkController.toggleReorderLine(
+                                  orderDetail,
+                                  isSelected ?? false,
+                                ),
                                 color: WidgetStatePropertyAll(
                                   index.isEven
                                       ? Colors.white
