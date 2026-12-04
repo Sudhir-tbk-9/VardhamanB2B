@@ -14,8 +14,8 @@ import 'package:vardhman_b2b/constants.dart';
 import 'package:vardhman_b2b/labdip/feedback_dialog.dart';
 import 'package:vardhman_b2b/labdip/labdip_controller.dart';
 import 'package:vardhman_b2b/orders/order_review_controller.dart';
-import 'package:vardhman_b2b/orders/reorder/reorder_controller.dart';
-import 'package:vardhman_b2b/orders/reorder/reorder_dialog.dart';
+import 'package:vardhman_b2b/orders/reorder/reorder.dart';
+import 'package:vardhman_b2b/orders/reorder/reorder_buttons.dart';
 import 'package:vardhman_b2b/common/table_header.dart';
 
 class LabdipOrderDetailsView extends StatelessWidget {
@@ -63,13 +63,13 @@ class LabdipOrderDetailsView extends StatelessWidget {
                       ReorderButtons(
                         selectedCount:
                             labdipController.reorderSelectedLines.length,
-                        onReorderAll: () => openReorderDialog(
+                        onReorderAll: () => openReorder(
                           type: ReorderType.labdip,
                           header:
                               labdipController.rxSelectedOrderHeaderLine.value!,
                           lines: labdipController.reorderableLines,
                         ),
-                        onReorderSelected: () => openReorderDialog(
+                        onReorderSelected: () => openReorder(
                           type: ReorderType.labdip,
                           header:
                               labdipController.rxSelectedOrderHeaderLine.value!,

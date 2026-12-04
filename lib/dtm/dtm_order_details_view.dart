@@ -12,8 +12,8 @@ import 'package:vardhman_b2b/common/vardhman_loader.dart';
 import 'package:vardhman_b2b/constants.dart';
 import 'package:vardhman_b2b/dtm/dtm_controller.dart';
 import 'package:vardhman_b2b/orders/order_review_controller.dart';
-import 'package:vardhman_b2b/orders/reorder/reorder_controller.dart';
-import 'package:vardhman_b2b/orders/reorder/reorder_dialog.dart';
+import 'package:vardhman_b2b/orders/reorder/reorder.dart';
+import 'package:vardhman_b2b/orders/reorder/reorder_buttons.dart';
 import 'package:vardhman_b2b/common/table_header.dart';
 
 class DtmOrderDetailsView extends StatelessWidget {
@@ -48,25 +48,22 @@ class DtmOrderDetailsView extends StatelessWidget {
                     : ReorderButtons(
                         selectedCount:
                             dtmController.reorderSelectedLines.length,
-                        // Only lines JDE has matched to a final shade.
-                        onReorderAll: dtmController.reorderableLines.isEmpty
-                            ? null
-                            : () => openReorderDialog(
-                                  type: ReorderType.dtm,
-                                  header: dtmController
-                                      .rxSelectedOrderHeaderLine.value!,
-                                  lines: dtmController.reorderableLines,
-                                  permanentShadeLineOf: (line) =>
-                                      dtmController.getPermanentShadeLine(
-                                          line.workOrderNumber),
-                                ),
-                        onReorderSelected: () => openReorderDialog(
+                        // Final shade where matched, else the swatch.
+                        onReorderAll: () => openReorder(
+                          type: ReorderType.dtm,
+                          header:
+                              dtmController.rxSelectedOrderHeaderLine.value!,
+                          lines: dtmController.reorderableLines,
+                          permanentShadeLineOf:
+                              dtmController.reorderItemLineOf,
+                        ),
+                        onReorderSelected: () => openReorder(
                           type: ReorderType.dtm,
                           header:
                               dtmController.rxSelectedOrderHeaderLine.value!,
                           lines: dtmController.reorderSelectedLines,
-                          permanentShadeLineOf: (line) => dtmController
-                              .getPermanentShadeLine(line.workOrderNumber),
+                          permanentShadeLineOf:
+                              dtmController.reorderItemLineOf,
                         ),
                       ),
                 title: DefaultTextStyle(
@@ -273,16 +270,14 @@ class DtmOrderDetailsView extends StatelessWidget {
                               return DataRow(
                                 selected: dtmController.rxReorderLineNumbers
                                     .contains(orderDetail.lineNumber),
-                                // A line without a final shade yet cannot be
-                                // reordered: its tick box stays disabled.
-                                onSelectChanged:
-                                    lineValues.finalShade.isEmpty
-                                        ? null
-                                        : (isSelected) =>
-                                            dtmController.toggleReorderLine(
-                                              orderDetail,
-                                              isSelected ?? false,
-                                            ),
+                                // Every line: a matched one is reordered with
+                                // its final shade, the others with their
+                                // swatch shade.
+                                onSelectChanged: (isSelected) =>
+                                    dtmController.toggleReorderLine(
+                                  orderDetail,
+                                  isSelected ?? false,
+                                ),
                                 color: WidgetStatePropertyAll(
                                   index.isEven
                                       ? Colors.white

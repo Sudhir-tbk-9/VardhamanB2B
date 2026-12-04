@@ -16,8 +16,8 @@ import 'package:vardhman_b2b/constants.dart';
 import 'package:vardhman_b2b/sampling/sampling_feedback_dialog.dart';
 import 'package:vardhman_b2b/sampling/sampling_controller.dart';
 import 'package:vardhman_b2b/orders/order_review_controller.dart';
-import 'package:vardhman_b2b/orders/reorder/reorder_controller.dart';
-import 'package:vardhman_b2b/orders/reorder/reorder_dialog.dart';
+import 'package:vardhman_b2b/orders/reorder/reorder.dart';
+import 'package:vardhman_b2b/orders/reorder/reorder_buttons.dart';
 import 'package:vardhman_b2b/common/table_header.dart';
 
 class SamplingOrderDetailsView extends StatelessWidget {
@@ -80,13 +80,13 @@ class SamplingOrderDetailsView extends StatelessWidget {
                         selectedCount:
                             samplingController.reorderSelectedLines.length,
                         // The line's own shade, as ordered before.
-                        onReorderAll: () => openReorderDialog(
+                        onReorderAll: () => openReorder(
                           type: ReorderType.sampling,
                           header: samplingController
                               .rxSelectedOrderHeaderLine.value!,
                           lines: samplingController.reorderableLines,
                         ),
-                        onReorderSelected: () => openReorderDialog(
+                        onReorderSelected: () => openReorder(
                           type: ReorderType.sampling,
                           header: samplingController
                               .rxSelectedOrderHeaderLine.value!,

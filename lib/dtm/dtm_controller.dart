@@ -86,14 +86,18 @@ class DtmController extends GetxController with OrderListFilters {
     }
   }
 
-  /// A DTM line is reordered with its matched final shade, so only a line
-  /// JDE has matched can be reordered.
-  bool canReorder(OrderDetailLine line) =>
-      lineValuesOf(line).finalShade.isNotEmpty;
+  /// Every line of the order can be reordered: "Reorder all" orders them
+  /// all again ([reorderItemLineOf] picks the shade).
+  List<OrderDetailLine> get reorderableLines => primaryOrderDetailLines;
 
-  /// The order's matched lines, all of which "Reorder all" orders again.
-  List<OrderDetailLine> get reorderableLines =>
-      primaryOrderDetailLines.where(canReorder).toList();
+  /// The line whose item a reorder orders: the one JDE made with the
+  /// matched final shade, or, not matched yet, the line itself with its
+  /// swatch (SWT) shade, as it was ordered.
+  OrderDetailLine reorderItemLineOf(OrderDetailLine line) =>
+      (line.workOrderNumber > 0
+          ? getPermanentShadeLine(line.workOrderNumber)
+          : null) ??
+      line;
 
   /// The order's lines ticked for Reorder, in table order.
   List<OrderDetailLine> get reorderSelectedLines => reorderableLines

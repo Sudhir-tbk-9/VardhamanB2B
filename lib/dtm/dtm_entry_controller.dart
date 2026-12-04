@@ -1175,6 +1175,11 @@ class DtmEntryController extends GetxController with DirectDeliveryTc {
       return;
     }
 
+    // Reorder lines come without a PO Number.
+    if (!checkOrderLinePoNumbers(orderType: 'DTM', lines: rxDtmOrderLines)) {
+      return;
+    }
+
     final firstPoDocLine = rxDtmOrderLines.firstWhereOrNull(
       (dtmOrderLine) => dtmOrderLine.poFileName.isNotEmpty,
     );

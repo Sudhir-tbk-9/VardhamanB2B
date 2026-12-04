@@ -1373,6 +1373,11 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
       return;
     }
 
+    // Reorder lines come without a PO Number.
+    if (!checkOrderLinePoNumbers(orderType: 'Bulk', lines: rxBulkOrderLines)) {
+      return;
+    }
+
     final firstPoDocLine = rxBulkOrderLines.firstWhereOrNull(
       (bulkOrderLine) => bulkOrderLine.poFileName.isNotEmpty,
     );

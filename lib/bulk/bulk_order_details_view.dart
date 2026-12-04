@@ -12,8 +12,8 @@ import 'package:vardhman_b2b/common/vardhman_loader.dart';
 import 'package:vardhman_b2b/constants.dart';
 import 'package:vardhman_b2b/bulk/bulk_controller.dart';
 import 'package:vardhman_b2b/orders/order_review_controller.dart';
-import 'package:vardhman_b2b/orders/reorder/reorder_controller.dart';
-import 'package:vardhman_b2b/orders/reorder/reorder_dialog.dart';
+import 'package:vardhman_b2b/orders/reorder/reorder.dart';
+import 'package:vardhman_b2b/orders/reorder/reorder_buttons.dart';
 import 'package:vardhman_b2b/common/table_header.dart';
 
 class BulkOrderDetailsView extends StatelessWidget {
@@ -48,13 +48,13 @@ class BulkOrderDetailsView extends StatelessWidget {
                     : ReorderButtons(
                         selectedCount:
                             bulkController.reorderSelectedLines.length,
-                        onReorderAll: () => openReorderDialog(
+                        onReorderAll: () => openReorder(
                           type: ReorderType.bulk,
                           header:
                               bulkController.rxSelectedOrderHeaderLine.value!,
                           lines: bulkController.primaryOrderDetailLines,
                         ),
-                        onReorderSelected: () => openReorderDialog(
+                        onReorderSelected: () => openReorder(
                           type: ReorderType.bulk,
                           header:
                               bulkController.rxSelectedOrderHeaderLine.value!,

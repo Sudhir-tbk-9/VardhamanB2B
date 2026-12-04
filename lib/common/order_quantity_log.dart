@@ -44,3 +44,42 @@ bool checkOrderLineQuantities({
 
   return false;
 }
+
+/// Checks every Bulk / DTM line has a PO Number before the order is placed.
+/// New Order asks for one on each line it adds; reorder lines come without
+/// one, as the new order needs a new PO. With a line lacking it, shows
+/// those lines in a red message and returns false: nothing is sent.
+bool checkOrderLinePoNumbers({
+  required String orderType,
+  required List<DraftTableData> lines,
+}) {
+  final noPoLines =
+      lines.where((line) => line.poNumber.trim().isEmpty).toList();
+
+  // Numbered as in the lines table: 1 for the first line added.
+  String lineLabel(DraftTableData line) =>
+      'Line ${lines.indexOf(line) + 1} (${line.article} ${line.shade})';
+
+  debugPrint(
+    '[ORDER] $orderType order PO check: '
+    '${noPoLines.isEmpty ? 'every line has a PO Number' : 'NOT placed, no PO Number on ${noPoLines.map(lineLabel).join(', ')}'}',
+  );
+
+  if (noPoLines.isEmpty) {
+    return true;
+  }
+
+  toastification.show(
+    autoCloseDuration: const Duration(seconds: 10),
+    primaryColor: VardhmanColors.red,
+    title: const Text('Order not placed: PO Number missing'),
+    description: Text(
+      '${noPoLines.map(lineLabel).join(', ')} '
+      '${noPoLines.length == 1 ? 'has' : 'have'} no PO Number. Select '
+      '${noPoLines.length == 1 ? 'it' : 'them'}, enter the PO Number and '
+      'Update.',
+    ),
+  );
+
+  return false;
+}

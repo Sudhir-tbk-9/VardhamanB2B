@@ -1,0 +1,418 @@
+import 'package:drift/drift.dart' as drift;
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:toastification/toastification.dart';
+import 'package:vardhman_b2b/api/api.dart';
+import 'package:vardhman_b2b/api/buyer_info.dart';
+import 'package:vardhman_b2b/api/order_detail_line.dart';
+import 'package:vardhman_b2b/api/order_header_line.dart';
+import 'package:vardhman_b2b/bulk/bulk_entry_controller.dart';
+import 'package:vardhman_b2b/bulk/create_bulk_order_view.dart';
+import 'package:vardhman_b2b/catalog/catalog_controller.dart';
+import 'package:vardhman_b2b/common/adaptive_dialog.dart';
+import 'package:vardhman_b2b/constants.dart';
+import 'package:vardhman_b2b/drift/database.dart';
+import 'package:vardhman_b2b/dtm/create_dtm_order_view.dart';
+import 'package:vardhman_b2b/dtm/dtm_entry_controller.dart';
+import 'package:vardhman_b2b/labdip/create_labdip_order_view.dart';
+import 'package:vardhman_b2b/labdip/labdip_entry_controller.dart';
+import 'package:vardhman_b2b/orders/direct_delivery_tc.dart';
+import 'package:vardhman_b2b/orders/order_line_payload.dart';
+import 'package:vardhman_b2b/sampling/create_sampling_order_view.dart';
+import 'package:vardhman_b2b/sampling/sampling_entry_controller.dart';
+import 'package:vardhman_b2b/user/user_controller.dart';
+
+enum ReorderType {
+  bulk('BK', 'Bulk'),
+  dtm('DT', 'DTM'),
+  labdip('LD', 'Labdip'),
+  // Sampling drafts are saved as LD, as its New Order screen does.
+  sampling('LD', 'Sampling');
+
+  const ReorderType(this.draftType, this.label);
+
+  /// orderType of the draft lines the type's New Order screen lists.
+  final String draftType;
+
+  final String label;
+
+  /// Bulk and DTM lines have a quantity, a PO and a unit price. Labdip and
+  /// Sampling lines are always one, with no PO or price.
+  bool get isProductionOrder => this == bulk || this == dtm;
+}
+
+/// Reorder of a placed order's [lines], whole or selected: they are put on
+/// a new draft order as ordinary lines and that order is opened in the
+/// type's New Order screen, where the user can change any of them, add new
+/// lines with the form, and submit. Bulk / DTM lines come without a PO
+/// Number (a new one is needed); Submit asks for it.
+///
+/// DTM orders the matched final shade, or the swatch shade of a line not
+/// matched yet ([permanentShadeLineOf]); Labdip and Sampling the line's own
+/// shade.
+Future<void> openReorder({
+  required ReorderType type,
+  required OrderHeaderLine header,
+  required List<OrderDetailLine> lines,
+  OrderDetailLine? Function(OrderDetailLine line)? permanentShadeLineOf,
+}) async {
+  if (lines.isEmpty) {
+    return;
+  }
+
+  final (draftOrderNumber, buyerInfos) = await (
+    Api.fetchDraftOrderNumber(),
+    Api.fetchBuyerInfos(),
+  ).wait;
+
+  if (draftOrderNumber == null) {
+    toastification.show(
+      autoCloseDuration: const Duration(seconds: 3),
+      primaryColor: VardhmanColors.red,
+      title: const Text('Failed to fetch new order number!'),
+    );
+
+    return;
+  }
+
+  // JDE gives the merchandiser back as "<merchandiser>|<B2B order>-<PO>".
+  final merchandiser = header.merchandiser.split('|').first.trim();
+
+  final reorderLines = lines
+      .map(
+        (line) => _reorderLineOf(
+          type: type,
+          line: line,
+          itemLine:
+              permanentShadeLineOf == null ? line : permanentShadeLineOf(line),
+          buyerInfos: buyerInfos,
+        ),
+      )
+      .nonNulls
+      .toList();
+
+  if (reorderLines.isEmpty) {
+    toastification.show(
+      autoCloseDuration: const Duration(seconds: 5),
+      primaryColor: VardhmanColors.red,
+      title: const Text('None of these lines can be reordered.'),
+    );
+
+    return;
+  }
+
+  final unitPrices = type.isProductionOrder
+      ? await _unitPricesOf(reorderLines)
+      : const <String, double?>{};
+
+  await _saveDraftLines(
+    type: type,
+    orderNumber: draftOrderNumber,
+    merchandiser: merchandiser,
+    reorderLines: reorderLines,
+    unitPrices: unitPrices,
+  );
+
+  debugPrint('[REORDER] ${header.orderNumberString}: ${reorderLines.length} '
+      'line(s) on draft $draftOrderNumber (${type.label})');
+
+  _openNewOrder(
+    type: type,
+    orderNumber: draftOrderNumber,
+    merchandiser: merchandiser,
+  );
+
+  toastification.show(
+    autoCloseDuration: const Duration(seconds: 8),
+    primaryColor: VardhmanColors.green,
+    title: Text(
+      '${reorderLines.length} line${reorderLines.length == 1 ? '' : 's'} '
+      'from order ${header.orderNumberString} added',
+    ),
+    description: Text(
+      type.isProductionOrder
+          ? 'Select a line to change it and enter the new PO Number. '
+              'Add more lines with the form.'
+          : 'Select a line to change it. Add more lines with the form.',
+    ),
+  );
+}
+
+/// A placed line's values for its reorder line.
+class _ReorderLine {
+  const _ReorderLine({
+    required this.article,
+    required this.uom,
+    required this.shade,
+    required this.buyerCode,
+    required this.buyer,
+    required this.firstLightSource,
+    required this.secondLightSource,
+    required this.ticket,
+    required this.brand,
+    required this.tex,
+    required this.substrate,
+    required this.isTcLine,
+    required this.quantity,
+    required this.remark,
+  });
+
+  final String article;
+  final String uom;
+  final String shade;
+
+  /// Empty for an "other" buyer, as New Order saves it.
+  final String buyerCode;
+  final String buyer;
+  final String firstLightSource;
+  final String secondLightSource;
+  final String ticket;
+  final String brand;
+  final String tex;
+  final String substrate;
+
+  /// The old line was a "Direct delivery - TC required" line.
+  final bool isTcLine;
+
+  final int quantity;
+
+  /// The user's remark, without "TC Required".
+  final String remark;
+
+  String get itemNumber =>
+      getItemNumber(article: article, uom: uom, shade: shade);
+}
+
+_ReorderLine? _reorderLineOf({
+  required ReorderType type,
+  required OrderDetailLine line,
+  required OrderDetailLine? itemLine,
+  required List<BuyerInfo> buyerInfos,
+}) {
+  final itemParts = itemLine?.item.trim().split(RegExp(r'\s+')) ?? [];
+
+  if (itemParts.length != 3) {
+    debugPrint('[REORDER] Line ${line.lineNumber} skipped: item '
+        '"${itemLine?.item}" is not Article UOM Shade');
+
+    return null;
+  }
+
+  final [article, uom, shade] = itemParts;
+
+  final buyerCode = line.buyerCode.trim();
+
+  final isOtherBuyer = buyerCode.isEmpty || buyerCode == 'OTH';
+
+  final buyerInfo = isOtherBuyer
+      ? null
+      : buyerInfos.firstWhereOrNull(
+          (buyerInfo) => buyerInfo.code.trim() == buyerCode,
+        );
+
+  final secondLightSource = buyerInfo?.secondLightSource ?? '';
+
+  final catalogItem = Get.find<CatalogController>().orderItem(
+    article: article,
+    uom: uom,
+  );
+
+  return _ReorderLine(
+    article: article,
+    uom: uom,
+    shade: shade,
+    buyerCode: isOtherBuyer ? '' : buyerCode,
+    buyer: buyerInfo?.name ?? 'OTHER',
+    firstLightSource: line.lightSource1.trim(),
+    secondLightSource: secondLightSource,
+    ticket: catalogItem?.ticket ?? '',
+    brand: catalogItem?.brandDesc ?? '',
+    tex: catalogItem?.tex ?? '',
+    substrate: catalogItem?.substrateDesc ?? '',
+    // "Direct delivery - TC required" is a Bulk / DTM choice.
+    isTcLine: type.isProductionOrder &&
+        line.userComment.contains(DirectDeliveryTc.tcRequiredRemark),
+    // Labdip and Sampling: always one, as JDE takes them.
+    quantity: type.isProductionOrder ? line.quantityOrdered : 1,
+    remark: _userRemarkOf(line.userComment, secondLightSource),
+  );
+}
+
+/// The remark the user typed on the old line: JDE's Description2 without
+/// "TC Required", and without the parts the app adds to ColorRemark itself
+/// (second light source; QTX/XML on Labdip / Sampling), which New Order
+/// adds again.
+String _userRemarkOf(String userComment, String secondLightSource) {
+  final dropParts = {secondLightSource.trim(), 'QTX/XML'}
+    ..removeWhere((part) => part.isEmpty);
+
+  final remark = DirectDeliveryTc.withoutTcRemark(userComment.trim())
+      .split('|')
+      .map((part) => part.trim())
+      .where((part) => part.isNotEmpty && !dropParts.contains(part))
+      .join(' | ');
+
+  return remark.length > remarkMaxLength
+      ? remark.substring(0, remarkMaxLength).trimRight()
+      : remark;
+}
+
+/// Unit price of each line's item for the Ship-To selected now, as New
+/// Order fetches it when a line is added; null where JDE has none.
+Future<Map<String, double?>> _unitPricesOf(List<_ReorderLine> lines) async {
+  final userController = Get.find<UserController>(tag: 'userController');
+
+  final itemNumbers = {for (final line in lines) line.itemNumber};
+
+  final prices = await Future.wait(
+    itemNumbers.map(
+      (itemNumber) => Api.fetchUnitPrice(
+        soldToNumber: userController.rxUserDetail.value.soldToNumber,
+        shipToNumber: userController.shipToNumber,
+        itemNumber: itemNumber,
+        businessUnit: userController.branchPlant,
+        effectiveDate: DateTime.now(),
+        logLabel: '[REORDER] Unit price',
+      ),
+    ),
+  );
+
+  return Map.fromIterables(itemNumbers, prices);
+}
+
+/// Saves the lines as New Order would have: same remark, TC and
+/// ColorRemark handling, line numbers 1, 2, 3…
+Future<void> _saveDraftLines({
+  required ReorderType type,
+  required int orderNumber,
+  required String merchandiser,
+  required List<_ReorderLine> reorderLines,
+  required Map<String, double?> unitPrices,
+}) async {
+  final database = Get.find<Database>();
+
+  final soldTo = Get.find<UserController>(tag: 'userController')
+      .rxUserDetail
+      .value
+      .soldToNumber;
+
+  final now = DateTime.now();
+
+  final requestedDate = DateTime(now.year, now.month, now.day + 15);
+
+  for (final (index, line) in reorderLines.indexed) {
+    // "TC Required, <remark>" for a TC line, as New Order saves it.
+    final remark = line.isTcLine
+        ? DirectDeliveryTc.withTcRemark(line.remark)
+        : line.remark;
+
+    final unitPrice = unitPrices[line.itemNumber];
+
+    await database.managers.draftTable.create(
+      (o) => o(
+        soldTo: soldTo,
+        orderType: type.draftType,
+        orderNumber: orderNumber,
+        merchandiser: merchandiser,
+        lineNumber: index + 1,
+        shade: line.shade,
+        buyer: line.buyer,
+        buyerCode: line.buyerCode,
+        firstLightSource: line.firstLightSource,
+        secondLightSource: line.secondLightSource,
+        substrate: line.substrate,
+        tex: line.tex,
+        ticket: line.ticket,
+        brand: line.brand,
+        article: line.article,
+        requestType: '',
+        // Color/Style No. is not given back by JDE (ORCH5542002).
+        colorName: '',
+        // L, A, B as New Order saves them; none here.
+        lab: ',,',
+        remark: remark,
+        // Labdip / Sampling: Branch, New Order's default.
+        billingType: type.isProductionOrder
+            ? (line.isTcLine ? 'Plant' : '')
+            : 'Branch',
+        uom: line.uom,
+        endUse: '',
+        quantity: line.quantity,
+        colorRemark: orderLineColorRemark(
+          secondLightSource: line.secondLightSource,
+          remark: remark,
+        ),
+        lastUpdated: now,
+        qtxFileName: '',
+        requestedDate:
+            drift.Value(type.isProductionOrder ? requestedDate : null),
+        // A new PO is entered on each line before submitting.
+        poNumber: '',
+        poFileName: '',
+        unitPrice: drift.Value(
+          unitPrice != null && unitPrice > 0 ? unitPrice : null,
+        ),
+      ),
+      mode: drift.InsertMode.insertOrReplace,
+    );
+  }
+}
+
+/// Opens the draft [orderNumber] in the type's New Order screen, as a
+/// draft row in the orders list does, with the old order's merchandiser
+/// for the lines added there.
+void _openNewOrder({
+  required ReorderType type,
+  required int orderNumber,
+  required String merchandiser,
+}) {
+  final Widget view;
+
+  switch (type) {
+    case ReorderType.bulk:
+      if (Get.isRegistered<BulkEntryController>()) {
+        Get.delete<BulkEntryController>();
+      }
+
+      Get.put(BulkEntryController(orderNumber: orderNumber))
+          .rxMerchandiser
+          .value = merchandiser;
+
+      view = const CreateBulkOrderView();
+
+    case ReorderType.dtm:
+      if (Get.isRegistered<DtmEntryController>()) {
+        Get.delete<DtmEntryController>();
+      }
+
+      Get.put(DtmEntryController(orderNumber: orderNumber))
+          .rxMerchandiser
+          .value = merchandiser;
+
+      view = const CreateDtmOrderView();
+
+    case ReorderType.labdip:
+      if (Get.isRegistered<LabdipEntryController>()) {
+        Get.delete<LabdipEntryController>();
+      }
+
+      Get.put(LabdipEntryController(orderNumber: orderNumber))
+          .rxMerchandiser
+          .value = merchandiser;
+
+      view = const CreateLabdipOrderView();
+
+    case ReorderType.sampling:
+      if (Get.isRegistered<SamplingEntryController>()) {
+        Get.delete<SamplingEntryController>();
+      }
+
+      Get.put(SamplingEntryController(orderNumber: orderNumber))
+          .rxMerchandiser
+          .value = merchandiser;
+
+      view = const CreateSamplingOrderView();
+  }
+
+  Get.dialog(AdaptiveDialog(clipBehavior: Clip.hardEdge, child: view));
+}
