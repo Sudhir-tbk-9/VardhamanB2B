@@ -60,6 +60,12 @@ class LoginController extends GetxController {
 
   final rxLoginState = LoginState.unknown.obs;
 
+  /// Whether the last login resumed a session (page refresh, back from the
+  /// payment gateway or an external link) rather than one the user typed in.
+  /// Only a resumed session reopens the tab it was on; a fresh login starts
+  /// on Sampling (see appRouter).
+  bool isSessionResumed = false;
+
   String _otp = '';
   String? _password;
 
@@ -370,7 +376,7 @@ class LoginController extends GetxController {
         // Back from the payment gateway / external link, or a refresh:
         // resume the session on the tab it was left from instead of asking
         // for the password.
-        await _logIn(rxUserDetail.value!);
+        await _logIn(rxUserDetail.value!, isResumed: true);
 
         if (rxLoginState.value != LoginState.loggedIn) {
           rxLoginState.value = LoginState.password;
@@ -567,7 +573,9 @@ class LoginController extends GetxController {
     }
   }
 
-  Future<void> _logIn(UserDetail userDetail) async {
+  Future<void> _logIn(UserDetail userDetail, {bool isResumed = false}) async {
+    isSessionResumed = isResumed;
+
     try {
       await _registerSession(userDetail);
     } catch (e, stack) {

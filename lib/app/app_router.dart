@@ -100,13 +100,14 @@ String? _redirect(BuildContext context, GoRouterState state) {
   }
 
   // Logged in on /login, the bare app URL (e.g. the gateway's return) or an
-  // unknown path: go to the tab asked for before login, else the one the
-  // session was restored to (payment return marker), else Sampling.
+  // unknown path. A resumed session (refresh, external link) goes back to
+  // the tab asked for before login; otherwise the one set at login (payment
+  // return marker), which after a fresh login is Sampling.
   final from = _tabAfterLogin;
 
-  if (from != null) {
-    _tabAfterLogin = null;
+  _tabAfterLogin = null;
 
+  if (from != null && Get.find<LoginController>().isSessionResumed) {
     return from;
   }
 
