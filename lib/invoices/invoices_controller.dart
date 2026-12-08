@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:developer';
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -58,11 +59,29 @@ class InvoicesController extends GetxController
   Future<void> init() async {
     _userController.rxCustomerDetail.listenAndPump(
       (_) async {
-        await refreshInvoices();
+        // The invoices saved at the last fetch show at once; JDE takes
+        // seconds.
+        _showSavedInvoices();
 
         clearOpenFilters();
 
         clearPaidFilters();
+
+        final earliestInvoiceDate = rxEarliestInvoiceDate.value;
+
+        final earliestReceiptDate = rxEarliestReceiptDate.value;
+
+        await refreshInvoices();
+
+        // From dates left at the earliest saved invoice move to the earliest
+        // fetched one; anything the user picked meanwhile stays.
+        if (rxInvoiceFromDate.value == earliestInvoiceDate) {
+          rxInvoiceFromDate.value = rxEarliestInvoiceDate.value;
+        }
+
+        if (rxReceiptFromDate.value == earliestReceiptDate) {
+          rxReceiptFromDate.value = rxEarliestReceiptDate.value;
+        }
       },
     );
   }
@@ -72,6 +91,14 @@ class InvoicesController extends GetxController
   /// True while invoices are being fetched from JDE.
   bool get isLoading => _rxLoadCount.value > 0;
 
+  /// True while the invoices shown are the ones saved on this device at the
+  /// last fetch, until JDE answers. Invoices cannot be selected or paid
+  /// meanwhile: their amounts may have changed.
+  final rxIsShowingSaved = false.obs;
+
+  /// The full-screen loader: only while fetching with nothing to show yet.
+  bool get isLoaderShown => isLoading && !rxIsShowingSaved.value;
+
   Future<void> refreshInvoices() async {
     _rxLoadCount.value++;
 
@@ -79,6 +106,8 @@ class InvoicesController extends GetxController
       await _loadInvoices();
     } finally {
       _rxLoadCount.value--;
+
+      rxIsShowingSaved.value = false;
     }
 
     _loadLastPayment();
@@ -88,14 +117,19 @@ class InvoicesController extends GetxController
     final customerSoldToNumber =
         _userController.rxCustomerDetail.value.soldToNumber;
 
+    // The three JDE reads (invoices, their receipts, payments in processing)
+    // go out together, so the Open and Paid loader waits for the slowest
+    // one rather than all three in turn. Never throws (errors give []).
+    final invoicesInProcessingFuture =
+        Api.fetchInvoicesInProcessing(customerSoldToNumber);
+
     final invoiceInfos = await Api.fetchInvoices(
       customerNumber: customerSoldToNumber,
       company: _userController.rxCustomerDetail.value.companyCode,
     );
 
     if (invoiceInfos.isNotEmpty) {
-      final invoicesInProcessing =
-          await Api.fetchInvoicesInProcessing(customerSoldToNumber);
+      final invoicesInProcessing = await invoicesInProcessingFuture;
 
       final processedInvoiceInfos = invoiceInfos.map(
         (invoiceInfo) {
@@ -113,26 +147,14 @@ class InvoicesController extends GetxController
         },
       ).toList();
 
-      _rxInvoiceInfos.clear();
+      _showInvoices(processedInvoiceInfos);
 
-      processedInvoiceInfos.sort(
-        (a, b) => a.date.compareTo(b.date) == 0
-            ? a.invoiceNumber.compareTo(b.invoiceNumber)
-            : a.date.compareTo(b.date),
-      );
-
-      _rxInvoiceInfos.addAll(processedInvoiceInfos);
+      _saveInvoices();
 
       _refreshPoNumbers(
         soldToNumber: customerSoldToNumber,
-        fromDate: processedInvoiceInfos.first.date,
+        fromDate: _rxInvoiceInfos.first.date,
       );
-
-      rxEarliestInvoiceDate.value =
-          openInvoices.isEmpty ? oldestDateTime : openInvoices.first.date;
-
-      rxEarliestReceiptDate.value =
-          paidInvoices.isEmpty ? oldestDateTime : paidInvoices.last.receiptDate;
     } else {
       _rxInvoiceInfos.clear();
 
@@ -141,6 +163,92 @@ class InvoicesController extends GetxController
       rxEarliestInvoiceDate.value = oldestDateTime;
 
       rxEarliestReceiptDate.value = oldestDateTime;
+    }
+  }
+
+  /// Puts [invoiceInfos] on screen, oldest first, in one update.
+  void _showInvoices(List<InvoiceInfo> invoiceInfos) {
+    invoiceInfos.sort(
+      (a, b) => a.date.compareTo(b.date) == 0
+          ? a.invoiceNumber.compareTo(b.invoiceNumber)
+          : a.date.compareTo(b.date),
+    );
+
+    _rxInvoiceInfos.assignAll(invoiceInfos);
+
+    rxEarliestInvoiceDate.value =
+        openInvoices.isEmpty ? oldestDateTime : openInvoices.first.date;
+
+    rxEarliestReceiptDate.value =
+        paidInvoices.isEmpty ? oldestDateTime : paidInvoices.last.receiptDate;
+  }
+
+  /// Paid invoices kept on the device: the most recent ones, enough for the
+  /// first screens of Paid. Browser storage holds a few MB in all.
+  static const _savedPaidInvoiceCount = 500;
+
+  String get _savedInvoicesKey =>
+      'savedInvoices_${_userController.rxCustomerDetail.value.soldToNumber}';
+
+  String get _savedPoNumbersKey =>
+      'savedInvoicePoNumbers_${_userController.rxCustomerDetail.value.soldToNumber}';
+
+  /// Keeps the invoices just fetched, to show at the next login while JDE is
+  /// asked again: every open one and the latest paid ones.
+  Future<void> _saveInvoices() async {
+    try {
+      await _sharedPrefs.setString(
+        _savedInvoicesKey,
+        jsonEncode([
+          ...openInvoices,
+          ...paidInvoices.take(_savedPaidInvoiceCount),
+        ]),
+      );
+    } catch (e) {
+      // Storage full or unavailable: the next login waits for JDE.
+      log('Saving invoices failed: $e');
+    }
+  }
+
+  /// Shows the invoices saved at the last fetch, if any, until JDE answers.
+  void _showSavedInvoices() {
+    final json = _sharedPrefs.getString(_savedInvoicesKey);
+
+    if (json == null) {
+      return;
+    }
+
+    try {
+      final invoiceInfos = (jsonDecode(json) as List).map(
+        (invoiceJson) {
+          final invoiceInfo =
+              InvoiceInfo.fromJson(invoiceJson as Map<String, dynamic>);
+
+          // Overdue and discount depend on today: worked out again.
+          return invoiceInfo.status == InvoiceStatus.processing
+              ? invoiceInfo
+              : getInvoiceInfoWithStatusAndDiscount(invoiceInfo);
+        },
+      ).toList();
+
+      final poNumbersJson = _sharedPrefs.getString(_savedPoNumbersKey);
+
+      rxPoNumbers.assignAll(
+        poNumbersJson == null
+            ? const {}
+            : Map<String, String>.from(jsonDecode(poNumbersJson) as Map),
+      );
+
+      _showInvoices(invoiceInfos);
+
+      rxIsShowingSaved.value = true;
+
+      _loadLastPayment();
+    } catch (e) {
+      // Saved by an older version of the app: the next fetch replaces it.
+      log('Reading saved invoices failed: $e');
+
+      _sharedPrefs.remove(_savedInvoicesKey);
     }
   }
 
@@ -164,6 +272,29 @@ class InvoicesController extends GetxController
           '${orderHeaderLine.orderNumber}|${orderHeaderLine.orderType}':
               orderHeaderLine.poNumber.trim(),
     });
+
+    _savePoNumbers();
+  }
+
+  /// Keeps the PO numbers of the saved invoices only (rxPoNumbers holds
+  /// every order since well before the first invoice).
+  Future<void> _savePoNumbers() async {
+    try {
+      await _sharedPrefs.setString(
+        _savedPoNumbersKey,
+        jsonEncode({
+          for (final invoiceInfo in [
+            ...openInvoices,
+            ...paidInvoices.take(_savedPaidInvoiceCount),
+          ])
+            if (poNumberOf(invoiceInfo).isNotEmpty)
+              '${invoiceInfo.salesOrderNumber}|${invoiceInfo.salesOrderType}':
+                  poNumberOf(invoiceInfo),
+        }),
+      );
+    } catch (e) {
+      log('Saving invoice PO numbers failed: $e');
+    }
   }
 
   String poNumberOf(InvoiceInfo invoiceInfo) =>
@@ -196,7 +327,8 @@ class InvoicesController extends GetxController
   int selectInvoicesByPoNumber(String poNumber) {
     final po = poNumber.trim().toLowerCase();
 
-    if (po.isEmpty) {
+    // Saved invoices on screen: amounts may be out of date until JDE answers.
+    if (po.isEmpty || rxIsShowingSaved.value) {
       return 0;
     }
 
@@ -366,7 +498,8 @@ class InvoicesController extends GetxController
       .toList();
 
   void addInvoiceToSelected(InvoiceInfo invoiceInfo) {
-    if (!rxSelectedInvoiceInfos.contains(invoiceInfo)) {
+    if (!rxIsShowingSaved.value &&
+        !rxSelectedInvoiceInfos.contains(invoiceInfo)) {
       rxSelectedInvoiceInfos.add(invoiceInfo);
 
       rxSelectedInvoiceInfos.sort(

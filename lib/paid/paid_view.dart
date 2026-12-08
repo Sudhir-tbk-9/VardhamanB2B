@@ -13,7 +13,7 @@ class PaidView extends StatelessWidget {
 
     return Obx(
       () => LoadingOverlay(
-        isLoading: invoicesController.isLoading,
+        isLoading: invoicesController.isLoaderShown,
         child: const PaidInvoicesView(),
       ),
     );

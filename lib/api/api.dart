@@ -2711,6 +2711,11 @@ class Api {
   }) async {
     final invoiceDetailsCompanions = <InvoiceInfo>[];
 
+    // Receipts (F03B14) do not depend on the invoices: asked for alongside
+    // them rather than after. Never throws (errors give an empty map).
+    final invoiceReceiptNumbersMapFuture =
+        fetchInvoiceReceiptDetailsMap(customerNumber);
+
     try {
       final response = await _dio.post(
         '/orchestrator/ORCH5503B11A_GetInvoices',
@@ -2721,8 +2726,7 @@ class Api {
       );
 
       if (response.statusCode == 200) {
-        final invoiceReceiptNumbersMap =
-            await fetchInvoiceReceiptDetailsMap(customerNumber);
+        final invoiceReceiptNumbersMap = await invoiceReceiptNumbersMapFuture;
 
         final openInvoicesData = response.data['OpenInvoices'] as List;
 

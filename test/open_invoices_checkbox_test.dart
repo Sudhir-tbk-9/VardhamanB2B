@@ -12,6 +12,9 @@ class _FakeInvoicesController extends GetxController
   final rxSelectedInvoiceInfos = <InvoiceInfo>[].obs;
 
   @override
+  final rxIsShowingSaved = false.obs;
+
+  @override
   void addInvoiceToSelected(InvoiceInfo invoiceInfo) {
     if (!rxSelectedInvoiceInfos.contains(invoiceInfo)) {
       rxSelectedInvoiceInfos.add(invoiceInfo);
@@ -60,6 +63,7 @@ void main() {
   Future<_FakeInvoicesController> pumpList(
     WidgetTester tester, {
     bool canSelect = true,
+    bool isShowingSaved = false,
   }) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;
@@ -67,6 +71,8 @@ void main() {
 
     final controller = Get.put<InvoicesController>(_FakeInvoicesController())
         as _FakeInvoicesController;
+
+    controller.rxIsShowingSaved.value = isShowingSaved;
 
     await tester.pumpWidget(
       GetMaterialApp(
@@ -130,5 +136,18 @@ void main() {
     await pumpList(tester, canSelect: false);
 
     expect(find.byType(Checkbox), findsNothing);
+  });
+
+  testWidgets('saved invoices are shown but cannot be ticked until loaded',
+      (tester) async {
+    final controller = await pumpList(tester, isShowingSaved: true);
+
+    expect(find.byType(Checkbox), findsNWidgets(2));
+
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.tap(find.text('102 RI'));
+    await tester.pump();
+
+    expect(controller.rxSelectedInvoiceInfos, isEmpty);
   });
 }

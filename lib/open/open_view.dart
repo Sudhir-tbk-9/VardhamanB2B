@@ -31,7 +31,7 @@ class _OpenViewState extends State<OpenView> {
               invoicesController.rxSelectedInvoiceInfos.length;
 
           return LoadingOverlay(
-            isLoading: invoicesController.isLoading,
+            isLoading: invoicesController.isLoaderShown,
             child: MasterDetailLayout(
               master: OpenInvoicesView(),
               detail: InvoiceReviewView(),

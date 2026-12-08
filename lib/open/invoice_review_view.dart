@@ -60,8 +60,9 @@ class InvoiceReviewView extends StatelessWidget {
                 ),
                 trailing: PrimaryButton(
                   text: 'Pay',
-                  onPressed: invoicesController
-                              .rxSelectedInvoiceInfos.isEmpty ||
+                  // Not on saved invoices: their amounts may be out of date.
+                  onPressed: invoicesController.rxIsShowingSaved.value ||
+                          invoicesController.rxSelectedInvoiceInfos.isEmpty ||
                           invoicesController.selectedDiscountedAmount.isNegative
                       ? null
                       : () async {

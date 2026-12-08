@@ -44,6 +44,10 @@ class OpenInvoicesList extends StatelessWidget {
       builder: (context, constraints) {
         final tableWidth = constraints.maxWidth - 50;
 
+        // Saved invoices on screen: shown, but not selectable until the
+        // latest are loaded (amounts may have changed).
+        final canTick = canSelect && !invoicesController.rxIsShowingSaved.value;
+
         return DataTable(
           showCheckboxColumn: false,
           headingRowHeight: showHeader ? 40 : 0,
@@ -71,7 +75,7 @@ class OpenInvoicesList extends StatelessWidget {
                     : Checkbox(
                         tristate: true,
                         value: selectAllValue,
-                        onChanged: onSelectAllChanged,
+                        onChanged: canTick ? onSelectAllChanged : null,
                         checkColor: VardhmanColors.darkGrey,
                         fillColor: WidgetStatePropertyAll(
                           Colors.white,
@@ -161,7 +165,7 @@ class OpenInvoicesList extends StatelessWidget {
                 color: WidgetStatePropertyAll(
                   isSelected ? VardhmanColors.lightBlue : Colors.white,
                 ),
-                onSelectChanged: !canSelect ? null : onSelected,
+                onSelectChanged: canTick ? onSelected : null,
                 selected: isSelected,
                 cells: [
                   DataCell(
@@ -174,7 +178,7 @@ class OpenInvoicesList extends StatelessWidget {
                           : Center(
                               child: Checkbox(
                                 value: isSelected,
-                                onChanged: onSelected,
+                                onChanged: canTick ? onSelected : null,
                                 checkColor: VardhmanColors.darkGrey,
                                 fillColor: const WidgetStatePropertyAll(
                                   Colors.white,

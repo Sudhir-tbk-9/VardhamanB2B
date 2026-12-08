@@ -9,6 +9,7 @@ import 'package:vardhman_b2b/common/rupee_text.dart';
 import 'package:vardhman_b2b/common/secondary_button.dart';
 import 'package:vardhman_b2b/constants.dart';
 import 'package:vardhman_b2b/invoices/invoices_controller.dart';
+import 'package:vardhman_b2b/invoices/saved_invoices_banner.dart';
 import 'package:vardhman_b2b/open/advance_payment_dialog.dart';
 import 'package:vardhman_b2b/open/due_invoices_view.dart';
 import 'package:vardhman_b2b/open/overdue_invoices_view.dart';
@@ -64,6 +65,8 @@ class OpenInvoicesView extends StatelessWidget {
                   textAlign: TextAlign.center,
                 ),
               ),
+              if (invoicesController.rxIsShowingSaved.value)
+                const SavedInvoicesBanner(),
               invoicesController.openInvoices.isEmpty
                   ? Container()
                   : Material(
