@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:drift/drift.dart' as drift;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -18,6 +20,7 @@ import 'package:vardhman_b2b/labdip/create_labdip_order_view.dart';
 import 'package:vardhman_b2b/labdip/labdip_entry_controller.dart';
 import 'package:vardhman_b2b/orders/direct_delivery_tc.dart';
 import 'package:vardhman_b2b/orders/order_line_payload.dart';
+import 'package:vardhman_b2b/orders/reorder/reorder_dialog.dart';
 import 'package:vardhman_b2b/sampling/create_sampling_order_view.dart';
 import 'package:vardhman_b2b/sampling/sampling_entry_controller.dart';
 import 'package:vardhman_b2b/user/user_controller.dart';
@@ -41,11 +44,13 @@ enum ReorderType {
   bool get isProductionOrder => this == bulk || this == dtm;
 }
 
-/// Reorder of a placed order's [lines], whole or selected: they are put on
-/// a new draft order as ordinary lines and that order is opened in the
-/// type's New Order screen, where the user can change any of them, add new
-/// lines with the form, and submit. Bulk / DTM lines come without a PO
-/// Number (a new one is needed); Submit asks for it.
+/// Reorder of a placed order's [lines], whole or selected. First the
+/// Reorder dialog ([ReorderDialog]) lists them with every column read-only
+/// except Quantity and Remarks, and asks for the new PO Number (and PO
+/// file) of a Bulk / DTM order. Continue puts them on a new draft order as
+/// ordinary lines and opens that order in the type's New Order screen,
+/// where the user can still change any of them, add new lines with the
+/// form, and submit.
 ///
 /// DTM orders the matched final shade, or the swatch shade of a line not
 /// matched yet ([permanentShadeLineOf]); Labdip and Sampling the line's own
@@ -60,23 +65,7 @@ Future<void> openReorder({
     return;
   }
 
-  final (draftOrderNumber, buyerInfos) = await (
-    Api.fetchDraftOrderNumber(),
-    Api.fetchBuyerInfos(),
-  ).wait;
-
-  if (draftOrderNumber == null) {
-    toastification.show(
-      autoCloseDuration: const Duration(seconds: 3),
-      primaryColor: VardhmanColors.red,
-      title: const Text('Failed to fetch new order number!'),
-    );
-
-    return;
-  }
-
-  // JDE gives the merchandiser back as "<merchandiser>|<B2B order>-<PO>".
-  final merchandiser = header.merchandiser.split('|').first.trim();
+  final buyerInfos = await Api.fetchBuyerInfos();
 
   final reorderLines = lines
       .map(
@@ -101,46 +90,32 @@ Future<void> openReorder({
     return;
   }
 
-  final unitPrices = type.isProductionOrder
-      ? await _unitPricesOf(reorderLines)
-      : const <String, double?>{};
+  if (Get.isRegistered<ReorderController>()) {
+    Get.delete<ReorderController>();
+  }
 
-  await _saveDraftLines(
-    type: type,
-    orderNumber: draftOrderNumber,
-    merchandiser: merchandiser,
-    reorderLines: reorderLines,
-    unitPrices: unitPrices,
-  );
-
-  debugPrint('[REORDER] ${header.orderNumberString}: ${reorderLines.length} '
-      'line(s) on draft $draftOrderNumber (${type.label})');
-
-  _openNewOrder(
-    type: type,
-    orderNumber: draftOrderNumber,
-    merchandiser: merchandiser,
-  );
-
-  toastification.show(
-    autoCloseDuration: const Duration(seconds: 8),
-    primaryColor: VardhmanColors.green,
-    title: Text(
-      '${reorderLines.length} line${reorderLines.length == 1 ? '' : 's'} '
-      'from order ${header.orderNumberString} added',
-    ),
-    description: Text(
-      type.isProductionOrder
-          ? 'Select a line to change it and enter the new PO Number. '
-              'Add more lines with the form.'
-          : 'Select a line to change it. Add more lines with the form.',
+  Get.put(
+    ReorderController(
+      type: type,
+      header: header,
+      lines: reorderLines,
     ),
   );
+
+  await Get.dialog(
+    const ReorderDialog(),
+    barrierDismissible: false,
+  );
+
+  if (Get.isRegistered<ReorderController>()) {
+    Get.delete<ReorderController>();
+  }
 }
 
-/// A placed line's values for its reorder line.
-class _ReorderLine {
-  const _ReorderLine({
+/// A placed line to order again: everything as before except the Quantity
+/// and Remark, which the user may change in the Reorder dialog.
+class ReorderLine {
+  ReorderLine({
     required this.article,
     required this.uom,
     required this.shade,
@@ -153,9 +128,10 @@ class _ReorderLine {
     required this.tex,
     required this.substrate,
     required this.isTcLine,
-    required this.quantity,
-    required this.remark,
-  });
+    required int quantity,
+    required String remark,
+  })  : rxQuantity = (quantity > 0 ? '$quantity' : '').obs,
+        rxRemark = remark.obs;
 
   final String article;
   final String uom;
@@ -174,16 +150,217 @@ class _ReorderLine {
   /// The old line was a "Direct delivery - TC required" line.
   final bool isTcLine;
 
-  final int quantity;
+  final RxString rxQuantity;
 
   /// The user's remark, without "TC Required".
-  final String remark;
+  final RxString rxRemark;
+
+  /// Unit price for the current Ship-To; null while loading or when JDE
+  /// has none.
+  final rxUnitPrice = Rxn<double>();
+  final rxPriceLoading = false.obs;
+
+  int get quantity => int.tryParse(rxQuantity.value.trim()) ?? 0;
 
   String get itemNumber =>
       getItemNumber(article: article, uom: uom, shade: shade);
 }
 
-_ReorderLine? _reorderLineOf({
+/// State of the Reorder dialog: the lines, the new PO Number and PO file
+/// (Bulk / DTM), unit prices for the Ship-To selected now.
+class ReorderController extends GetxController {
+  ReorderController({
+    required this.type,
+    required this.header,
+    required List<ReorderLine> lines,
+  }) {
+    rxLines.assignAll(lines);
+  }
+
+  final ReorderType type;
+
+  final OrderHeaderLine header;
+
+  final _userController = Get.find<UserController>(tag: 'userController');
+
+  final rxLines = <ReorderLine>[].obs;
+
+  final rxPoNumber = ''.obs;
+  final rxPoFileName = ''.obs;
+  final rxPoFileBytes = Rxn<Uint8List>();
+
+  /// True while the draft is saved and New Order opened.
+  final rxIsContinuing = false.obs;
+
+  /// Shown in red once Continue was pressed with a field missing.
+  final rxShowErrors = false.obs;
+
+  Worker? _shipToWorker;
+
+  /// Merchandiser of the old order. JDE gives it back as
+  /// "<merchandiser>|<B2B order>-<PO>".
+  String get merchandiser => header.merchandiser.split('|').first.trim();
+
+  String get oldOrderNumber => header.orderNumberString;
+
+  bool get poNumberHasError =>
+      type.isProductionOrder &&
+      rxShowErrors.value &&
+      rxPoNumber.value.trim().isEmpty;
+
+  bool quantityHasError(ReorderLine line) =>
+      type.isProductionOrder && rxShowErrors.value && line.quantity < 1;
+
+  bool get isPriceLoading => rxLines.any((line) => line.rxPriceLoading.value);
+
+  @override
+  void onInit() {
+    super.onInit();
+
+    // Prices follow the Ship-To, as on New Order. Labdip and Sampling have
+    // no price.
+    if (type.isProductionOrder) {
+      _refreshPrices();
+
+      _shipToWorker = ever(
+        _userController.rxDeliveryAddress,
+        (_) => _refreshPrices(),
+      );
+    }
+  }
+
+  @override
+  void onClose() {
+    _shipToWorker?.dispose();
+
+    super.onClose();
+  }
+
+  void removeLine(ReorderLine line) {
+    if (rxLines.length > 1) {
+      rxLines.remove(line);
+    }
+  }
+
+  /// Unit price of each line's item for the Ship-To selected now, as New
+  /// Order fetches it when a line is added.
+  Future<void> _refreshPrices() async {
+    final shipTo = _userController.shipToNumber;
+
+    final lines = rxLines.toList();
+
+    for (final line in lines) {
+      line.rxPriceLoading.value = true;
+    }
+
+    final itemNumbers = {for (final line in lines) line.itemNumber};
+
+    final prices = Map.fromIterables(
+      itemNumbers,
+      await Future.wait(
+        itemNumbers.map(
+          (itemNumber) => Api.fetchUnitPrice(
+            soldToNumber: _userController.rxUserDetail.value.soldToNumber,
+            shipToNumber: shipTo,
+            itemNumber: itemNumber,
+            businessUnit: _userController.branchPlant,
+            effectiveDate: DateTime.now(),
+            logLabel: '[REORDER] Unit price',
+          ),
+        ),
+      ),
+    );
+
+    // Ship-To changed meanwhile: the newer call fills the prices.
+    if (shipTo != _userController.shipToNumber) {
+      return;
+    }
+
+    for (final line in lines) {
+      final price = prices[line.itemNumber];
+
+      line.rxUnitPrice.value = price != null && price > 0 ? price : null;
+
+      line.rxPriceLoading.value = false;
+    }
+  }
+
+  /// Checks the PO Number and quantities, then saves the lines on a new
+  /// draft order and opens it in the type's New Order screen.
+  Future<void> continueToNewOrder() async {
+    rxShowErrors.value = true;
+
+    if (poNumberHasError || rxLines.any(quantityHasError)) {
+      toastification.show(
+        autoCloseDuration: const Duration(seconds: 4),
+        primaryColor: VardhmanColors.red,
+        title: Text(
+          poNumberHasError
+              ? 'Enter the PO Number'
+              : 'Enter a quantity on every line',
+        ),
+      );
+
+      return;
+    }
+
+    rxIsContinuing.value = true;
+
+    try {
+      final draftOrderNumber = await Api.fetchDraftOrderNumber();
+
+      if (draftOrderNumber == null) {
+        toastification.show(
+          autoCloseDuration: const Duration(seconds: 3),
+          primaryColor: VardhmanColors.red,
+          title: const Text('Failed to fetch new order number!'),
+        );
+
+        return;
+      }
+
+      final lines = rxLines.toList();
+
+      await _saveDraftLines(
+        type: type,
+        orderNumber: draftOrderNumber,
+        merchandiser: merchandiser,
+        reorderLines: lines,
+        poNumber: type.isProductionOrder ? rxPoNumber.value.trim() : '',
+        poFileName: type.isProductionOrder ? rxPoFileName.value : '',
+        poFileBytes: type.isProductionOrder ? rxPoFileBytes.value : null,
+      );
+
+      debugPrint('[REORDER] $oldOrderNumber: ${lines.length} line(s) on '
+          'draft $draftOrderNumber (${type.label})');
+
+      // Closes the Reorder dialog; New Order opens in its place.
+      Get.back();
+
+      _openNewOrder(
+        type: type,
+        orderNumber: draftOrderNumber,
+        merchandiser: merchandiser,
+      );
+
+      toastification.show(
+        autoCloseDuration: const Duration(seconds: 8),
+        primaryColor: VardhmanColors.green,
+        title: Text(
+          '${lines.length} line${lines.length == 1 ? '' : 's'} '
+          'from order $oldOrderNumber added',
+        ),
+        description: const Text(
+          'Select a line to change it. Add more lines with the form.',
+        ),
+      );
+    } finally {
+      rxIsContinuing.value = false;
+    }
+  }
+}
+
+ReorderLine? _reorderLineOf({
   required ReorderType type,
   required OrderDetailLine line,
   required OrderDetailLine? itemLine,
@@ -217,7 +394,7 @@ _ReorderLine? _reorderLineOf({
     uom: uom,
   );
 
-  return _ReorderLine(
+  return ReorderLine(
     article: article,
     uom: uom,
     shade: shade,
@@ -257,37 +434,19 @@ String _userRemarkOf(String userComment, String secondLightSource) {
       : remark;
 }
 
-/// Unit price of each line's item for the Ship-To selected now, as New
-/// Order fetches it when a line is added; null where JDE has none.
-Future<Map<String, double?>> _unitPricesOf(List<_ReorderLine> lines) async {
-  final userController = Get.find<UserController>(tag: 'userController');
-
-  final itemNumbers = {for (final line in lines) line.itemNumber};
-
-  final prices = await Future.wait(
-    itemNumbers.map(
-      (itemNumber) => Api.fetchUnitPrice(
-        soldToNumber: userController.rxUserDetail.value.soldToNumber,
-        shipToNumber: userController.shipToNumber,
-        itemNumber: itemNumber,
-        businessUnit: userController.branchPlant,
-        effectiveDate: DateTime.now(),
-        logLabel: '[REORDER] Unit price',
-      ),
-    ),
-  );
-
-  return Map.fromIterables(itemNumbers, prices);
-}
-
 /// Saves the lines as New Order would have: same remark, TC and
-/// ColorRemark handling, line numbers 1, 2, 3…
+/// ColorRemark handling, line numbers 1, 2, 3…, with the Quantity and
+/// Remark from the Reorder dialog and its PO Number / PO file on every
+/// Bulk / DTM line (New Order attaches the file once, from the first line
+/// that has it).
 Future<void> _saveDraftLines({
   required ReorderType type,
   required int orderNumber,
   required String merchandiser,
-  required List<_ReorderLine> reorderLines,
-  required Map<String, double?> unitPrices,
+  required List<ReorderLine> reorderLines,
+  required String poNumber,
+  required String poFileName,
+  required Uint8List? poFileBytes,
 }) async {
   final database = Get.find<Database>();
 
@@ -301,12 +460,13 @@ Future<void> _saveDraftLines({
   final requestedDate = DateTime(now.year, now.month, now.day + 15);
 
   for (final (index, line) in reorderLines.indexed) {
-    // "TC Required, <remark>" for a TC line, as New Order saves it.
-    final remark = line.isTcLine
-        ? DirectDeliveryTc.withTcRemark(line.remark)
-        : line.remark;
+    final userRemark = line.rxRemark.value.trim();
 
-    final unitPrice = unitPrices[line.itemNumber];
+    // "TC Required, <remark>" for a TC line, as New Order saves it.
+    final remark =
+        line.isTcLine ? DirectDeliveryTc.withTcRemark(userRemark) : userRemark;
+
+    final unitPrice = line.rxUnitPrice.value;
 
     await database.managers.draftTable.create(
       (o) => o(
@@ -332,12 +492,12 @@ Future<void> _saveDraftLines({
         lab: ',,',
         remark: remark,
         // Labdip / Sampling: Branch, New Order's default.
-        billingType: type.isProductionOrder
-            ? (line.isTcLine ? 'Plant' : '')
-            : 'Branch',
+        billingType:
+            type.isProductionOrder ? (line.isTcLine ? 'Plant' : '') : 'Branch',
         uom: line.uom,
         endUse: '',
-        quantity: line.quantity,
+        // Labdip and Sampling: always one, as JDE takes them.
+        quantity: type.isProductionOrder ? line.quantity : 1,
         colorRemark: orderLineColorRemark(
           secondLightSource: line.secondLightSource,
           remark: remark,
@@ -346,11 +506,13 @@ Future<void> _saveDraftLines({
         qtxFileName: '',
         requestedDate:
             drift.Value(type.isProductionOrder ? requestedDate : null),
-        // A new PO is entered on each line before submitting.
-        poNumber: '',
-        poFileName: '',
+        poNumber: poNumber,
+        poFileName: poFileName,
+        poFileBytes: drift.Value(poFileBytes),
         unitPrice: drift.Value(
-          unitPrice != null && unitPrice > 0 ? unitPrice : null,
+          type.isProductionOrder && unitPrice != null && unitPrice > 0
+              ? unitPrice
+              : null,
         ),
       ),
       mode: drift.InsertMode.insertOrReplace,
