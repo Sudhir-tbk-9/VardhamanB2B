@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
 import 'package:vardhman_b2b/app/app_router.dart';
 import 'package:vardhman_b2b/app/theme_variants.dart';
 import 'package:vardhman_b2b/constants.dart';
+import 'package:vardhman_b2b/stock/stock_check_dialog.dart';
 
 class NavRail extends StatelessWidget {
   const NavRail({
@@ -197,8 +199,95 @@ class NavRail extends StatelessWidget {
                     ],
                   ),
                 ),
+                const SizedBox(
+                  height: 24,
+                ),
+                Container(
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                      color: VardhmanColors.darkGrey,
+                      width: 1.5,
+                    ),
+                    borderRadius: BorderRadius.circular(24),
+                    color: Colors.white,
+                  ),
+                  padding: EdgeInsets.all(12),
+                  child: Column(
+                    children: <Widget>[
+                      const Text('STOCK'),
+                      Divider(
+                        height: 8,
+                        thickness: 0.2,
+                        color: VardhmanColors.darkGrey,
+                      ),
+                      const SizedBox(height: 8),
+                      _ActionTile(
+                        icon: Icons.inventory_2_outlined,
+                        label: 'Stock Check',
+                        tooltip: 'Check stock at MTS plant',
+                        onTap: () {
+                          onSelected?.call();
+                          Get.dialog(const StockCheckDialog());
+                        },
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A rail-style entry (icon over label) that runs an action, such as opening
+/// a popup, instead of switching tab.
+class _ActionTile extends StatelessWidget {
+  const _ActionTile({
+    required this.icon,
+    required this.label,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(
+            children: <Widget>[
+              Container(
+                width: 56,
+                height: 32,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  gradient: ThemeVariants.current.primaryFill(),
+                ),
+                child: Icon(icon, color: Colors.white, size: 20),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: VardhmanColors.darkGrey,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
           ),
         ),
       ),

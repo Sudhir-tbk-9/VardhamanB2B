@@ -10,6 +10,7 @@ import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vardhman_b2b/api/api_activity.dart';
+import 'package:vardhman_b2b/api/branch_stock.dart';
 import 'package:vardhman_b2b/api/buyer_info.dart';
 import 'package:vardhman_b2b/api/invoice_info.dart';
 import 'package:vardhman_b2b/api/item_catalog_info.dart';
@@ -3472,6 +3473,45 @@ class Api {
     }
 
     return quantity;
+  }
+
+  /// Stock of [itemNumber] (the JDE 2nd item number, see [getItemNumber]) at
+  /// [branchPlant], from ORCH_55_BRANCH_STOCK_CHECK. Null when the call
+  /// fails or JDE does not answer SUCCESS.
+  static Future<BranchStock?> checkBranchStock({
+    required String itemNumber,
+    required String branchPlant,
+  }) async {
+    try {
+      final payload = {
+        'Item_number': itemNumber,
+        'branch_plant': branchPlant,
+      };
+
+      if (kDebugMode) log(jsonEncode(payload));
+
+      final response = await _dio.post(
+        '/orchestrator/ORCH_55_BRANCH_STOCK_CHECK',
+        data: payload,
+      );
+
+      if (response.statusCode == 200 && response.data is Map) {
+        final data = response.data as Map;
+
+        if ('${data['jde__status']}'.toUpperCase() != 'SUCCESS') return null;
+
+        return BranchStock(
+          available: num.tryParse('${data['Available']}'.trim()) ?? 0,
+          location: '${data['Unformatted Location'] ?? ''}'.trim(),
+          lot: '${data['Lot/Serial'] ?? ''}'.trim(),
+          branchPlant: '${data['Branch/ Plant'] ?? branchPlant}'.trim(),
+        );
+      }
+    } catch (e) {
+      log('checkBranchStock error - $e');
+    }
+
+    return null;
   }
 
   static Future<bool> isCustomerActive(String soldToNumber) async {
