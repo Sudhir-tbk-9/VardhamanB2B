@@ -377,22 +377,57 @@ class _ReorderLinesTable extends StatelessWidget {
       ];
 
   /// Width of each column for a table [width] wide.
+  ///
+  /// A column whose share is below its [_Column.minWidth] gets its minimum,
+  /// and the rest is shared again among the others, so the widths add up
+  /// to [width] exactly (raising a column without taking the room back
+  /// overflowed the rows by a few pixels). When even the minimums do not
+  /// fit, each column gets its minimum and the table scrolls sideways.
   static List<double> _widthsFor(List<_Column> columns, double width) {
-    final fixed = columns.fold<double>(
-      0,
-      (sum, column) => sum + (column.fixed ?? 0),
-    );
-
-    final flexTotal = columns
-        .where((column) => column.fixed == null)
-        .fold<double>(0, (sum, column) => sum + column.flex);
-
-    final perFlex = math.max(0.0, width - fixed) / flexTotal;
-
-    return [
-      for (final column in columns)
-        column.fixed ?? math.max(column.minWidth, column.flex * perFlex),
+    final widths = [
+      for (final column in columns) column.fixed ?? 0.0,
     ];
+
+    var room = width - widths.fold<double>(0, (sum, w) => sum + w);
+
+    final flexible = <int>{
+      for (final (index, column) in columns.indexed)
+        if (column.fixed == null) index,
+    };
+
+    // Each pass fixes the columns that would fall below their minimum.
+    while (flexible.isNotEmpty) {
+      final flexTotal = flexible.fold<double>(
+        0,
+        (sum, index) => sum + columns[index].flex,
+      );
+
+      final perFlex = math.max(0.0, room) / flexTotal;
+
+      final tooNarrow = flexible
+          .where(
+            (index) => columns[index].flex * perFlex < columns[index].minWidth,
+          )
+          .toList();
+
+      if (tooNarrow.isEmpty) {
+        for (final index in flexible) {
+          widths[index] = columns[index].flex * perFlex;
+        }
+
+        break;
+      }
+
+      for (final index in tooNarrow) {
+        widths[index] = columns[index].minWidth;
+
+        room -= columns[index].minWidth;
+
+        flexible.remove(index);
+      }
+    }
+
+    return widths;
   }
 
   @override
