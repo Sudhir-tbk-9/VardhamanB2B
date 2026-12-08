@@ -1,22 +1,26 @@
-import 'dart:async';
-
+import 'package:dropdown_search/dropdown_search.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:vardhman_b2b/api/api.dart';
 import 'package:vardhman_b2b/app/theme_variants.dart';
+import 'package:vardhman_b2b/catalog/catalog_controller.dart';
 import 'package:vardhman_b2b/common/adaptive_dialog.dart';
+import 'package:vardhman_b2b/common/catalog_search_field.dart';
+import 'package:vardhman_b2b/common/new_order_text_field.dart';
 import 'package:vardhman_b2b/common/primary_button.dart';
-import 'package:vardhman_b2b/common/upper_case_text_formatter.dart';
+import 'package:vardhman_b2b/common/shade_jde_check.dart';
+import 'package:vardhman_b2b/common/shade_uom_lookup.dart';
 import 'package:vardhman_b2b/constants.dart';
 import 'package:vardhman_b2b/orders/order_review_controller.dart';
 
 /// MTS branch plant checked by ORCH_55_BRANCH_STOCK_CHECK.
 const mtsBranchPlant = '1090152';
 
-/// Checks stock of one item at the MTS plant. The user enters the Article
-/// and Shade; the UOM comes from JDE for that pair as on the order forms
-/// (set and locked when there is one, a choice when there are several). The
+/// Checks stock of one item at the MTS plant. Article, Shade and UOM work
+/// as on the New Order forms: the Article is picked from the item catalog,
+/// its shades fill the Shade list (a typed shade JDE has is taken too), and
+/// the shade gives the UOM (one: set and locked, several: a choice). The
 /// segments are joined into the JDE 2nd item number ([getItemNumber]:
 /// article padded to 7, UOM to 5, then shade) and sent. The quantity is not
 /// sent: it is compared with the answer, and only whether it is available
@@ -32,110 +36,211 @@ class StockCheckDialog extends StatefulWidget {
 enum _Outcome { none, available, short, failed }
 
 class _StockCheckDialogState extends State<StockCheckDialog> {
-  final _article = TextEditingController();
-  final _shade = TextEditingController();
-  final _quantity = TextEditingController();
+  final _catalogController = Get.find<CatalogController>();
 
-  final _formKey = GlobalKey<FormState>();
+  final rxArticle = ''.obs;
+  final rxShade = ''.obs;
 
-  /// UOMs JDE has for the Article / Shade typed; null until looked up.
-  List<String>? _uoms;
-  String? _uom;
-  bool _loadingUoms = false;
+  /// "UOM - description", as the New Order UOM field shows it.
+  final rxUomWithDesc = ''.obs;
+  final rxQuantity = ''.obs;
 
-  /// Article / Shade [_uoms] were loaded for.
-  String _uomsKey = '';
+  /// The article's shades (SWT swatches left out, as on Bulk).
+  final rxShades = <String>[].obs;
 
-  Timer? _uomDebounce;
+  /// UOMs of the Article / Shade picked.
+  final rxUoms = <String>[].obs;
+  final rxUomsLoading = false.obs;
 
-  _Outcome _outcome = _Outcome.none;
+  /// Article and Shade are picked and JDE gave no UOM for them.
+  final rxNoUom = false.obs;
+
+  /// Missing fields shown in red once Check Stock was pressed.
+  final rxShowErrors = false.obs;
+
+  final rxOutcome = _Outcome.none.obs;
   num _requested = 0;
   String _checkedItem = '';
+
+  final _shadeUomLookup = ShadeUomLookup();
+  final _shadeCheck = ShadeJdeCheck(blockSwt: true);
+
+  final _shadeDropdownKey = GlobalKey<DropdownSearchState<String>>();
+
+  /// Shade -> UOMs of the article, loaded with its shades.
+  Map<String, List<String>> _shadeUoms = const {};
+
+  /// The article's shades loading, for a Shade field opened meanwhile.
+  Future<void>? _shadesLoading;
+
+  bool _openShadeWhenLoaded = false;
+
+  late final List<Worker> _workers;
 
   @override
   void initState() {
     super.initState();
 
-    _article.addListener(_onArticleOrShadeChanged);
-    _shade.addListener(_onArticleOrShadeChanged);
-    _quantity.addListener(_clearOutcome);
+    // A changed input makes the last answer stale.
+    _workers = [
+      for (final rx in [rxArticle, rxShade, rxUomWithDesc, rxQuantity])
+        ever(rx, (_) => rxOutcome.value = _Outcome.none),
+    ];
   }
 
   @override
   void dispose() {
-    _uomDebounce?.cancel();
-    _article.dispose();
-    _shade.dispose();
-    _quantity.dispose();
+    for (final worker in _workers) {
+      worker.dispose();
+    }
+
     super.dispose();
   }
 
-  String get _key => '${_article.text.trim()}|${_shade.text.trim()}';
+  /// The catalog's articles, as the New Order Article field lists them.
+  List<String> get _articles => _catalogController.orderItems
+      .map((item) => item.article.trim())
+      .where((article) => article.isNotEmpty)
+      .toSet()
+      .toList()
+    ..sort();
 
-  void _clearOutcome() {
-    if (_outcome != _Outcome.none) setState(() => _outcome = _Outcome.none);
+  /// The article's UOMs in the item catalog.
+  Set<String> _catalogUomsOf(String article) => _catalogController.orderItems
+      .where((item) => item.article.trim() == article)
+      .map((item) => item.uom.trim())
+      .toSet();
+
+  String get _uom => rxUomWithDesc.value.split(' - ').first.trim();
+
+  String get _itemNumber => getItemNumber(
+        article: rxArticle.value.trim(),
+        uom: _uom,
+        shade: rxShade.value.trim(),
+      );
+
+  static String _uomLabel(String uom) {
+    final description = Get.isRegistered<OrderReviewController>()
+        ? Get.find<OrderReviewController>().getUomDescription(uom).trim()
+        : '';
+
+    return description.isEmpty ? uom : '$uom - $description';
   }
 
-  void _onArticleOrShadeChanged() {
-    _clearOutcome();
-
-    if (_key == _uomsKey) return;
-
-    _uomDebounce?.cancel();
-
-    setState(() {
-      _uoms = null;
-      _uom = null;
-      _uomsKey = '';
-    });
-
-    if (_article.text.trim().isEmpty || _shade.text.trim().isEmpty) return;
-
-    _uomDebounce = Timer(const Duration(milliseconds: 600), _loadUoms);
+  void _clearUoms() {
+    rxUomWithDesc.value = '';
+    rxUoms.clear();
+    rxUomsLoading.value = false;
+    rxNoUom.value = false;
   }
 
-  Future<void> _loadUoms() async {
-    final key = _key;
-    if (key == _uomsKey ||
-        _article.text.trim().isEmpty ||
-        _shade.text.trim().isEmpty) {
+  /// Article picked or cleared: its shades are loaded into the Shade list,
+  /// which opens once they are there.
+  void _onArticlePicked(String article) {
+    rxShade.value = '';
+    rxShades.clear();
+    _shadeUoms = const {};
+    _clearUoms();
+
+    final picked = article.trim();
+
+    if (picked.isEmpty) {
+      _shadesLoading = null;
       return;
     }
 
-    _uomDebounce?.cancel();
+    _openShadeWhenLoaded = true;
 
-    setState(() => _loadingUoms = true);
+    _shadesLoading =
+        _shadeUomLookup.forArticle(picked, _catalogController.orderItems).then(
+      (shadeUoms) {
+        if (!mounted || rxArticle.value.trim() != picked) return;
 
-    final uoms = await Api.fetchUomsForShade(
-      article: _article.text.trim(),
-      shade: _shade.text.trim(),
+        _shadeUoms = shadeUoms;
+
+        rxShades.assignAll(
+          shadeUoms.keys.where((shade) => !shade.startsWith('SWT')).toList()
+            ..sort(),
+        );
+
+        if (_openShadeWhenLoaded) {
+          _openShadeWhenLoaded = false;
+
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => _shadeDropdownKey.currentState?.openDropDownSearch(),
+          );
+        }
+      },
     );
-
-    // Article or Shade changed while loading: that answer is stale.
-    if (!mounted || key != _key) return;
-
-    setState(() {
-      _loadingUoms = false;
-      _uomsKey = key;
-      _uoms = uoms;
-      _uom = uoms.length == 1 ? uoms.first : null;
-    });
   }
 
-  String get _itemNumber => getItemNumber(
-        article: _article.text.trim(),
-        uom: _uom ?? '',
-        shade: _shade.text.trim(),
-      );
+  /// For the Shade field opened while the article's shades still load.
+  Future<void> _waitForShades() async {
+    _openShadeWhenLoaded = false;
+
+    final loading = _shadesLoading;
+
+    if (loading != null && rxShades.isEmpty) {
+      try {
+        await loading;
+      } catch (_) {}
+    }
+  }
+
+  /// Shade picked: its UOMs from the article's shade list, else from JDE
+  /// for the Article + Shade (kept to the article's catalog UOMs), as New
+  /// Order does. One is set and locked; several are offered.
+  Future<void> _onShadePicked(String shade) async {
+    _clearUoms();
+
+    final article = rxArticle.value.trim();
+    final picked = shade.trim();
+
+    if (article.isEmpty || picked.isEmpty) return;
+
+    var uoms = _shadeUoms[picked] ?? const <String>[];
+
+    if (uoms.isEmpty) {
+      rxUomsLoading.value = true;
+
+      final catalogUoms = _catalogUomsOf(article);
+
+      uoms = (await Api.fetchUomsForShade(article: article, shade: picked))
+          .where(catalogUoms.contains)
+          .toList();
+
+      // Article or Shade changed meanwhile.
+      if (!mounted ||
+          rxArticle.value.trim() != article ||
+          rxShade.value.trim() != picked) {
+        return;
+      }
+
+      rxUomsLoading.value = false;
+    }
+
+    rxUoms.assignAll(uoms);
+    rxNoUom.value = uoms.isEmpty;
+
+    if (uoms.length == 1) {
+      rxUomWithDesc.value = _uomLabel(uoms.first);
+    }
+  }
+
+  bool get _quantityIsValid => (num.tryParse(rxQuantity.value.trim()) ?? 0) > 0;
 
   Future<void> _check() async {
-    // A Shade typed then Check pressed at once: load its UOMs first.
-    if (_key != _uomsKey) await _loadUoms();
+    rxShowErrors.value = true;
 
-    if (!mounted || !(_formKey.currentState?.validate() ?? false)) return;
+    if (rxArticle.value.trim().isEmpty ||
+        rxShade.value.trim().isEmpty ||
+        _uom.isEmpty ||
+        !_quantityIsValid) {
+      return;
+    }
 
     final itemNumber = _itemNumber;
-    final requested = num.parse(_quantity.text.trim());
+    final requested = num.parse(rxQuantity.value.trim());
 
     final stock = await Api.checkBranchStock(
       itemNumber: itemNumber,
@@ -144,84 +249,39 @@ class _StockCheckDialogState extends State<StockCheckDialog> {
 
     if (!mounted) return;
 
-    setState(() {
-      _requested = requested;
-      _checkedItem = itemNumber;
-      _outcome = stock == null
-          ? _Outcome.failed
-          : stock.available >= requested
-              ? _Outcome.available
-              : _Outcome.short;
-    });
+    _requested = requested;
+    _checkedItem = itemNumber;
+    rxOutcome.value = stock == null
+        ? _Outcome.failed
+        : stock.available >= requested
+            ? _Outcome.available
+            : _Outcome.short;
   }
 
-  /// Clears every field, the UOMs and the result, and puts the cursor back
-  /// in Article.
+  /// Clears every field, the lists and the result.
   void _reset() {
-    _uomDebounce?.cancel();
-
-    // Each clear() fires a listener; clear first, then reset the state.
-    _article.clear();
-    _shade.clear();
-    _quantity.clear();
-
-    setState(() {
-      _uoms = null;
-      _uom = null;
-      _uomsKey = '';
-      _loadingUoms = false;
-      _outcome = _Outcome.none;
-      _requested = 0;
-      _checkedItem = '';
-      _resetCount++;
-    });
-
-    _formKey.currentState?.reset();
+    rxArticle.value = '';
+    rxShade.value = '';
+    rxQuantity.value = '';
+    rxShades.clear();
+    _shadeUoms = const {};
+    _shadesLoading = null;
+    _openShadeWhenLoaded = false;
+    _clearUoms();
+    rxShowErrors.value = false;
+    rxOutcome.value = _Outcome.none;
+    _requested = 0;
+    _checkedItem = '';
   }
-
-  /// Bumped by [_reset], to rebuild the form (clearing errors) and focus
-  /// Article again.
-  int _resetCount = 0;
 
   @override
   Widget build(BuildContext context) {
-    final fields = <Widget>[
-      _TextInput(
-        key: ValueKey('article$_resetCount'),
-        controller: _article,
-        label: 'Article',
-        maxLength: 7,
-        autofocus: true,
-      ),
-      _TextInput(
-        controller: _shade,
-        label: 'Shade',
-        onSubmitted: _loadUoms,
-      ),
-      _UomDropdown(
-        uoms: _uoms,
-        value: _uom,
-        loading: _loadingUoms,
-        onChanged: (uom) => setState(() {
-          _uom = uom;
-          _outcome = _Outcome.none;
-        }),
-      ),
-      _TextInput(
-        controller: _quantity,
-        label: 'Quantity',
-        hint: '10',
-        isQuantity: true,
-        onSubmitted: _check,
-      ),
-    ];
-
     return AdaptiveDialog(
       clipBehavior: Clip.antiAlias,
       backgroundColor: Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: SizedBox(
-        width: 760,
+        width: 820,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -230,102 +290,172 @@ class _StockCheckDialogState extends State<StockCheckDialog> {
               const _Header(),
               Padding(
                 padding: const EdgeInsets.all(20),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      LayoutBuilder(
-                        builder: (context, constraints) {
-                          const flexes = [2, 3, 3, 2];
-
-                          Widget row(int from, int to) => Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: <Widget>[
-                                  for (var i = from; i < to; i++) ...[
-                                    if (i > from) const SizedBox(width: 12),
-                                    Expanded(
-                                      flex: flexes[i],
-                                      child: fields[i],
-                                    ),
-                                  ],
-                                ],
-                              );
-
-                          // All four side by side; two by two on a phone.
-                          if (constraints.maxWidth >= 560) {
-                            return row(0, 4);
-                          }
-
-                          return Column(
-                            children: <Widget>[row(0, 2), row(2, 4)],
-                          );
-                        },
-                      ),
-                      ListenableBuilder(
-                        listenable: Listenable.merge([_article, _shade]),
-                        builder: (context, _) =>
-                            _ItemPreview(itemNumber: _itemNumber),
-                      ),
-                      const SizedBox(height: 16),
-                      if (_outcome != _Outcome.none) ...[
-                        _ResultCard(
-                          outcome: _outcome,
-                          requested: _requested,
-                          itemNumber: _checkedItem,
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      const _CustomerCareNote(),
-                      const SizedBox(height: 16),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: <Widget>[
-                          OutlinedButton.icon(
-                            onPressed: _reset,
-                            icon: Icon(
-                              Icons.restart_alt_rounded,
-                              size: 18,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Obx(_fields),
+                    const SizedBox(height: 8),
+                    Obx(() => _ItemPreview(itemNumber: _itemNumber)),
+                    const SizedBox(height: 16),
+                    Obx(
+                      () => rxOutcome.value == _Outcome.none
+                          ? const SizedBox.shrink()
+                          : Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: _ResultCard(
+                                outcome: rxOutcome.value,
+                                requested: _requested,
+                                itemNumber: _checkedItem,
+                              ),
+                            ),
+                    ),
+                    const _CustomerCareNote(),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: <Widget>[
+                        OutlinedButton.icon(
+                          onPressed: _reset,
+                          icon: Icon(
+                            Icons.restart_alt_rounded,
+                            size: 18,
+                            color: VardhmanColors.darkGrey,
+                          ),
+                          label: Text(
+                            'Reset',
+                            style: TextStyle(color: VardhmanColors.darkGrey),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            side: BorderSide(
                               color: VardhmanColors.darkGrey,
+                              width: 1.2,
                             ),
-                            label: Text(
-                              'Reset',
-                              style: TextStyle(color: VardhmanColors.darkGrey),
-                            ),
-                            style: OutlinedButton.styleFrom(
-                              side: BorderSide(
-                                color: VardhmanColors.darkGrey,
-                                width: 1.2,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(24),
-                              ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(24),
                             ),
                           ),
-                          const Spacer(),
-                          TextButton(
-                            onPressed: () => Navigator.of(context).pop(),
-                            child: Text(
-                              'Close',
-                              style: TextStyle(color: VardhmanColors.darkGrey),
-                            ),
+                        ),
+                        const Spacer(),
+                        TextButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          child: Text(
+                            'Close',
+                            style: TextStyle(color: VardhmanColors.darkGrey),
                           ),
-                          const SizedBox(width: 12),
-                          PrimaryButton(
-                            text: 'Check Stock',
-                            iconData: Icons.inventory_2_outlined,
-                            onPressed: _check,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+                        ),
+                        const SizedBox(width: 12),
+                        PrimaryButton(
+                          text: 'Check Stock',
+                          iconData: Icons.inventory_2_outlined,
+                          onPressed: _check,
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  /// Article, Shade, UOM and Quantity side by side (two by two on a phone),
+  /// in the New Order fields.
+  Widget _fields() {
+    final showErrors = rxShowErrors.value;
+    final hasArticle = rxArticle.value.trim().isNotEmpty;
+    final hasShade = rxShade.value.trim().isNotEmpty;
+    final uoms = rxUoms.toList();
+    final uomsLoading = rxUomsLoading.value;
+    final noUom = rxNoUom.value;
+
+    final fields = <Widget>[
+      CatalogSearchField(
+        inputFormatters: [capitalFormatter],
+        labelText: 'Article',
+        isRequired: true,
+        hasError: showErrors,
+        rxString: rxArticle,
+        searchList: _articles,
+        waitForItems: _catalogController.waitForOrderItems,
+        readSearchList: () => _articles,
+        onChanged: _onArticlePicked,
+      ),
+      CatalogSearchField(
+        inputFormatters: [capitalFormatter],
+        labelText: 'Shade',
+        isRequired: true,
+        hasError: showErrors,
+        isEnabled: hasArticle,
+        rxString: rxShade,
+        dropdownKey: _shadeDropdownKey,
+        searchList: rxShades.toList(),
+        waitForItems: _waitForShades,
+        readSearchList: () => rxShades.toList(),
+        // The article's shades, or a typed shade JDE has (any article);
+        // random text: "No record found".
+        shouldEnforceList: false,
+        acceptsTyped: _shadeCheck.offersTyped,
+        emptyText: 'No record found',
+        onChanged: _onShadePicked,
+      ),
+      CatalogSearchField(
+        labelText: uomsLoading ? 'UOM (loading…)' : 'UOM',
+        isRequired: true,
+        hasError: showErrors || noUom,
+        // Follows from the shade: locked when there is only one.
+        isEnabled: hasShade && uoms.length > 1,
+        isSearchboxEnabled: false,
+        rxString: rxUomWithDesc,
+        searchList: uoms.map(_uomLabel).toList(),
+      ),
+      NewOrderTextField(
+        labelText: 'Quantity',
+        isRequired: true,
+        maxLength: 10,
+        rxString: rxQuantity,
+        hasError: showErrors && !_quantityIsValid,
+        inputFormatters: [
+          FilteringTextInputFormatter.allow(RegExp(r'^[1-9]\d*')),
+        ],
+        onSubmitted: _check,
+      ),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        LayoutBuilder(
+          builder: (context, constraints) {
+            const flexes = [2, 3, 3, 2];
+
+            Widget row(int from, int to) => Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    for (var i = from; i < to; i++) ...[
+                      if (i > from) const SizedBox(width: 4),
+                      Expanded(flex: flexes[i], child: fields[i]),
+                    ],
+                  ],
+                );
+
+            if (constraints.maxWidth >= 560) {
+              return row(0, 4);
+            }
+
+            return Column(children: <Widget>[row(0, 2), row(2, 4)]);
+          },
+        ),
+        if (noUom)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+            child: Text(
+              'No UOM found in JDE for this Article and Shade.',
+              style: TextStyle(color: VardhmanColors.error, fontSize: 12),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -388,151 +518,6 @@ class _Header extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-InputDecoration _decoration(String label, {String? hint, Widget? suffix}) =>
-    InputDecoration(
-      labelText: label,
-      hintText: hint,
-      counterText: '',
-      isDense: true,
-      suffixIcon: suffix,
-      helperText: ' ', // Room for the error, so the row does not jump.
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: VardhmanColors.red, width: 1.5),
-      ),
-    );
-
-class _TextInput extends StatelessWidget {
-  const _TextInput({
-    super.key,
-    required this.controller,
-    required this.label,
-    this.hint,
-    this.maxLength,
-    this.autofocus = false,
-    this.isQuantity = false,
-    this.onSubmitted,
-  });
-
-  final TextEditingController controller;
-  final String label;
-  final String? hint;
-  final int? maxLength;
-  final bool autofocus;
-  final bool isQuantity;
-  final Future<void> Function()? onSubmitted;
-
-  @override
-  Widget build(BuildContext context) {
-    return TextFormField(
-      controller: controller,
-      autofocus: autofocus,
-      maxLength: maxLength,
-      textInputAction: TextInputAction.next,
-      onFieldSubmitted: onSubmitted == null ? null : (_) => onSubmitted!(),
-      keyboardType: isQuantity
-          ? const TextInputType.numberWithOptions(decimal: true)
-          : TextInputType.text,
-      inputFormatters: <TextInputFormatter>[
-        if (isQuantity)
-          FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))
-        else ...[
-          FilteringTextInputFormatter.deny(RegExp(r'\s')),
-          UpperCaseTextFormatter(),
-        ],
-      ],
-      validator: (value) {
-        final text = value?.trim() ?? '';
-        if (text.isEmpty) return 'Required';
-        if (isQuantity) {
-          final quantity = num.tryParse(text);
-          if (quantity == null || quantity <= 0) return 'Enter a quantity';
-        }
-        return null;
-      },
-      decoration: _decoration(label, hint: hint),
-    );
-  }
-}
-
-/// UOMs JDE has for the Article / Shade: one is set and locked, several are
-/// a choice, as on the order forms.
-class _UomDropdown extends StatelessWidget {
-  const _UomDropdown({
-    required this.uoms,
-    required this.value,
-    required this.loading,
-    required this.onChanged,
-  });
-
-  final List<String>? uoms;
-  final String? value;
-  final bool loading;
-  final ValueChanged<String?> onChanged;
-
-  static String _label(String uom) {
-    final description = Get.isRegistered<OrderReviewController>()
-        ? Get.find<OrderReviewController>().getUomDescription(uom).trim()
-        : '';
-
-    return description.isEmpty ? uom : '$uom - $description';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final options = uoms ?? const <String>[];
-    final locked = options.length <= 1;
-
-    return DropdownButtonFormField<String>(
-      // Rebuilt when the options change, so a stale choice is dropped.
-      key: ValueKey(options.join('|')),
-      initialValue: value,
-      isExpanded: true,
-      isDense: true,
-      onChanged: locked || loading ? null : onChanged,
-      validator: (_) {
-        if (loading) return 'Loading UOMs';
-        if (uoms == null) return 'Enter Article and Shade';
-        if (options.isEmpty) return 'No UOM in JDE';
-        if (value == null) return 'Pick a UOM';
-        return null;
-      },
-      items: <DropdownMenuItem<String>>[
-        for (final uom in options)
-          DropdownMenuItem(
-            value: uom,
-            child: Text(_label(uom), overflow: TextOverflow.ellipsis),
-          ),
-      ],
-      hint: Text(
-        loading
-            ? 'Loading…'
-            : uoms == null
-                ? 'Article + Shade first'
-                : options.isEmpty
-                    ? 'No UOM found'
-                    : 'Select',
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 13),
-      ),
-      decoration: _decoration(
-        'UOM',
-        suffix: loading
-            ? const Padding(
-                padding: EdgeInsets.all(12),
-                child: SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              )
-            : null,
       ),
     );
   }
