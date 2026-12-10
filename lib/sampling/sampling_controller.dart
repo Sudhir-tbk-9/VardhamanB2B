@@ -282,6 +282,7 @@ class SamplingController extends GetxController
 
         showOrderPlacedToast(
           'Rematch order $b2bRejectionOrderNumber placed successfully!',
+          duration: longOrderPlacedToastDuration,
         );
 
         if (userController.rxCustomerDetail.value.canSendSMS) {

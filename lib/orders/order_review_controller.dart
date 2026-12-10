@@ -72,7 +72,10 @@ class OrderReviewController extends GetxController {
     rxIsProcessing.value = false;
 
     if (isSubmitted) {
-      showOrderPlacedToast('Order $b2bOrderNumber placed successfully!');
+      showOrderPlacedToast(
+        'Order $b2bOrderNumber placed successfully!',
+        duration: longOrderPlacedToastDuration,
+      );
 
       if (_userController.rxCustomerDetail.value.canSendSMS) {
         Api.sendOrderEntrySMS(
@@ -125,7 +128,10 @@ class OrderReviewController extends GetxController {
     rxIsProcessing.value = false;
 
     if (isSubmitted) {
-      showOrderPlacedToast('Order $b2bOrderNumber placed successfully!');
+      showOrderPlacedToast(
+        'Order $b2bOrderNumber placed successfully!',
+        duration: longOrderPlacedToastDuration,
+      );
 
       if (_userController.rxCustomerDetail.value.canSendSMS) {
         Api.sendOrderEntrySMS(
@@ -178,7 +184,10 @@ class OrderReviewController extends GetxController {
     rxIsProcessing.value = false;
 
     if (isSubmitted) {
-      showOrderPlacedToast('Order $b2bOrderNumber placed successfully!');
+      showOrderPlacedToast(
+        'Order $b2bOrderNumber placed successfully!',
+        duration: longOrderPlacedToastDuration,
+      );
 
       if (_userController.rxCustomerDetail.value.canSendSMS) {
         Api.sendOrderEntrySMS(

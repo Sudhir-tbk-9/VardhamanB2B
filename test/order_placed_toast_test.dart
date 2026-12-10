@@ -10,7 +10,25 @@ void main() {
         ),
       );
 
-  testWidgets('the message closes by itself after 10 seconds', (tester) async {
+  testWidgets('a DTM / Sampling / Labdip message stays 2 minutes',
+      (tester) async {
+    await pumpApp(tester);
+
+    showOrderPlacedToast(
+      'Order B2BD2048 placed successfully!',
+      duration: longOrderPlacedToastDuration,
+    );
+    await tester.pump(const Duration(seconds: 90));
+
+    expect(find.text('Order B2BD2048 placed successfully!'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 31));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Order B2BD2048 placed successfully!'), findsNothing);
+  });
+
+  testWidgets('a Bulk message closes by itself after 1 minute', (tester) async {
     await pumpApp(tester);
 
     showOrderPlacedToast('Order B2BB1024 placed successfully!');
