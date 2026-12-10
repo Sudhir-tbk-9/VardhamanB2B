@@ -42,6 +42,10 @@ enum ReorderType {
   /// Bulk and DTM lines have a quantity, a PO and a unit price. Labdip and
   /// Sampling lines are always one, with no PO or price.
   bool get isProductionOrder => this == bulk || this == dtm;
+
+  /// The Reorder dialog has no Remarks column for Bulk; a line keeps the
+  /// old line's remark, which New Order can still change.
+  bool get hasRemarks => this != bulk;
 }
 
 /// Reorder of a placed order's [lines], whole or selected. First the

@@ -19,7 +19,8 @@ import 'package:vardhman_b2b/orders/reorder/reorder.dart';
 
 /// Reorder of a placed order's lines, on the active theme's backdrop
 /// (photo, gradient, pattern): every column of the line is shown, only
-/// Quantity and Remarks can be edited; a new PO number; the Ship-To
+/// Quantity and Remarks can be edited (Bulk: Quantity only, no Remarks
+/// column); deleting a line asks first; a new PO number; the Ship-To
 /// selected now.
 class ReorderDialog extends StatelessWidget {
   const ReorderDialog({super.key});
@@ -162,10 +163,13 @@ class _Heading extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  controller.type.isProductionOrder
-                      ? 'Only Quantity and Remarks can be changed. '
-                          'Enter the new PO Number.'
-                      : 'Only Remarks can be changed.',
+                  switch (controller.type) {
+                    ReorderType.bulk => 'Only Quantity can be changed. '
+                        'Enter the new PO Number.',
+                    ReorderType.dtm => 'Only Quantity and Remarks can be '
+                        'changed. Enter the new PO Number.',
+                    _ => 'Only Remarks can be changed.',
+                  },
                   style: TextStyle(
                     color: Colors.white.withAlpha(210),
                     fontSize: 12,
@@ -372,7 +376,8 @@ class _ReorderLinesTable extends StatelessWidget {
           flex: 1,
           minWidth: 86,
         ),
-        const _Column('Remarks', flex: 2.4, minWidth: 190),
+        if (controller.type.hasRemarks)
+          const _Column('Remarks', flex: 2.4, minWidth: 190),
         const _Column('', fixed: 44),
       ];
 
@@ -544,8 +549,11 @@ class _ReorderLineRow extends StatelessWidget {
 
         final isProductionOrder = controller.type.isProductionOrder;
 
-        // Labdip / Sampling have no Unit Price column.
+        // Labdip / Sampling have no Unit Price column; Bulk no Remarks.
         final remarksColumn = isProductionOrder ? 14 : 13;
+
+        final deleteColumn =
+            controller.type.hasRemarks ? remarksColumn + 1 : remarksColumn;
 
         final unitPrice = line.rxPriceLoading.value
             ? '…'
@@ -598,38 +606,40 @@ class _ReorderLineRow extends StatelessWidget {
               ] else
                 // Labdip / Sampling: JDE takes one of each line.
                 _locked(12, line.rxQuantity.value),
-              _cell(
-                remarksColumn,
-                Row(
-                  children: [
-                    // A TC line keeps "TC Required" in front of the remark.
-                    if (line.isTcLine)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 4),
-                        child: Text(
-                          '${DirectDeliveryTc.tcRequiredRemark},',
-                          style: TextStyle(
-                            color: VardhmanColors.red,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
+              if (controller.type.hasRemarks)
+                _cell(
+                  remarksColumn,
+                  Row(
+                    children: [
+                      // A TC line keeps "TC Required" in front of the remark.
+                      if (line.isTcLine)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: Text(
+                            '${DirectDeliveryTc.tcRequiredRemark},',
+                            style: TextStyle(
+                              color: VardhmanColors.red,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
+                      Expanded(
+                        child: _CellTextField(
+                          rxString: line.rxRemark,
+                          isEnabled: !isContinuing,
+                          maxLength: line.isTcLine
+                              ? remarkMaxLength -
+                                  '${DirectDeliveryTc.tcRequiredRemark}, '
+                                      .length
+                              : remarkMaxLength,
+                        ),
                       ),
-                    Expanded(
-                      child: _CellTextField(
-                        rxString: line.rxRemark,
-                        isEnabled: !isContinuing,
-                        maxLength: line.isTcLine
-                            ? remarkMaxLength -
-                                '${DirectDeliveryTc.tcRequiredRemark}, '.length
-                            : remarkMaxLength,
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
               _cell(
-                remarksColumn + 1,
+                deleteColumn,
                 IconButton(
                   tooltip: controller.rxLines.length > 1
                       ? 'Remove line'
@@ -637,7 +647,11 @@ class _ReorderLineRow extends StatelessWidget {
                   icon: const Icon(Icons.delete_outline, size: 20),
                   color: VardhmanColors.red,
                   onPressed: controller.rxLines.length > 1 && !isContinuing
-                      ? () => controller.removeLine(line)
+                      ? () async {
+                          if (await _confirmRemoveLine(index)) {
+                            controller.removeLine(line);
+                          }
+                        }
                       : null,
                 ),
               ),
@@ -647,6 +661,39 @@ class _ReorderLineRow extends StatelessWidget {
       },
     );
   }
+}
+
+/// Asks before line [index] (0-based) is removed from the reorder. True for
+/// Delete.
+Future<bool> _confirmRemoveLine(int index) async {
+  final confirmed = await Get.dialog<bool>(
+    AlertDialog(
+      title: const Text(
+        'Delete row',
+        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+      ),
+      content: SizedBox(
+        width: 420,
+        child: Text(
+          'Are you sure you want to delete this row (line ${index + 1})?',
+          style: TextStyle(fontSize: 13, color: VardhmanColors.darkGrey),
+        ),
+      ),
+      actions: [
+        SecondaryButton(
+          text: 'Cancel',
+          onPressed: () async => Get.back(result: false),
+        ),
+        PrimaryButton(
+          text: 'Delete',
+          iconData: Icons.delete_outline,
+          onPressed: () async => Get.back(result: true),
+        ),
+      ],
+    ),
+  );
+
+  return confirmed == true;
 }
 
 /// A text box for a table cell, kept in step with [rxString]: no label row,
