@@ -3487,9 +3487,10 @@ class Api {
   }
 
   /// Stock of [itemNumber] (the JDE 2nd item number, see [getItemNumber]) at
-  /// [branchPlant], from ORCH_55_BRANCH_STOCK_CHECK. Null when the call
-  /// fails or JDE does not answer SUCCESS.
-  static Future<BranchStock?> checkBranchStock({
+  /// [branchPlant], from ORCH_55_BRANCH_STOCK_CHECK; else why there is none:
+  /// [BranchStockError.itemNotFound] when JDE answers error 0267 "Item
+  /// Number Invalid", [BranchStockError.failed] for any other answer.
+  static Future<BranchStockResult> checkBranchStock({
     required String itemNumber,
     required String branchPlant,
   }) async {
@@ -3509,20 +3510,64 @@ class Api {
       if (response.statusCode == 200 && response.data is Map) {
         final data = response.data as Map;
 
-        if ('${data['jde__status']}'.toUpperCase() != 'SUCCESS') return null;
+        if ('${data['jde__status']}'.toUpperCase() != 'SUCCESS') {
+          return BranchStockResult.error(_branchStockErrorOf(data));
+        }
 
-        return BranchStock(
-          available: num.tryParse('${data['Available']}'.trim()) ?? 0,
-          location: '${data['Unformatted Location'] ?? ''}'.trim(),
-          lot: '${data['Lot/Serial'] ?? ''}'.trim(),
-          branchPlant: '${data['Branch/ Plant'] ?? branchPlant}'.trim(),
+        return BranchStockResult.stock(
+          BranchStock(
+            available: num.tryParse('${data['Available']}'.trim()) ?? 0,
+            location: '${data['Unformatted Location'] ?? ''}'.trim(),
+            lot: '${data['Lot/Serial'] ?? ''}'.trim(),
+            branchPlant: '${data['Branch/ Plant'] ?? branchPlant}'.trim(),
+          ),
         );
+      }
+    } on DioException catch (e) {
+      log('checkBranchStock error - $e');
+
+      // JDE errors can come back with an error status too.
+      final data = e.response?.data;
+
+      if (data is Map) {
+        return BranchStockResult.error(_branchStockErrorOf(data));
       }
     } catch (e) {
       log('checkBranchStock error - $e');
     }
 
-    return null;
+    return const BranchStockResult.error(BranchStockError.failed);
+  }
+
+  /// JDE error code for an item not in the Item Master (P4101).
+  static const _itemNumberInvalidCode = '0267';
+
+  /// The JDE errors anywhere in a stock check answer ("Errors/Warnings",
+  /// "ServiceRequest1"...): 0267 is [BranchStockError.itemNotFound].
+  static BranchStockError _branchStockErrorOf(Map data) {
+    final errors = <Map>[];
+
+    void collect(Object? node) {
+      if (node is Map) {
+        if (node.containsKey('CODE')) errors.add(node);
+
+        node.values.forEach(collect);
+      } else if (node is List) {
+        node.forEach(collect);
+      }
+    }
+
+    collect(data);
+
+    for (final error in errors) {
+      debugPrint('[STOCK] JDE error ${error['CODE']}: ${error['TITLE']}');
+    }
+
+    return errors.any(
+      (error) => '${error['CODE']}'.trim() == _itemNumberInvalidCode,
+    )
+        ? BranchStockError.itemNotFound
+        : BranchStockError.failed;
   }
 
   static Future<bool> isCustomerActive(String soldToNumber) async {
