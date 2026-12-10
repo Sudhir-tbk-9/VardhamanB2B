@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:drift/drift.dart' as drift;
 import 'package:flutter/material.dart';
+import 'package:vardhman_b2b/common/put_order_controller.dart';
+import 'package:vardhman_b2b/segment/order_entry_dialog.dart';
 import 'package:get/get.dart';
 import 'package:toastification/toastification.dart';
 import 'package:vardhman_b2b/api/api.dart';
@@ -11,7 +13,6 @@ import 'package:vardhman_b2b/api/order_header_line.dart';
 import 'package:vardhman_b2b/bulk/bulk_entry_controller.dart';
 import 'package:vardhman_b2b/bulk/create_bulk_order_view.dart';
 import 'package:vardhman_b2b/catalog/catalog_controller.dart';
-import 'package:vardhman_b2b/common/adaptive_dialog.dart';
 import 'package:vardhman_b2b/constants.dart';
 import 'package:vardhman_b2b/drift/database.dart';
 import 'package:vardhman_b2b/dtm/create_dtm_order_view.dart';
@@ -540,7 +541,7 @@ void _openNewOrder({
         Get.delete<BulkEntryController>();
       }
 
-      Get.put(BulkEntryController(orderNumber: orderNumber))
+      putOrderController(BulkEntryController(orderNumber: orderNumber))
           .rxMerchandiser
           .value = merchandiser;
 
@@ -551,7 +552,7 @@ void _openNewOrder({
         Get.delete<DtmEntryController>();
       }
 
-      Get.put(DtmEntryController(orderNumber: orderNumber))
+      putOrderController(DtmEntryController(orderNumber: orderNumber))
           .rxMerchandiser
           .value = merchandiser;
 
@@ -562,7 +563,7 @@ void _openNewOrder({
         Get.delete<LabdipEntryController>();
       }
 
-      Get.put(LabdipEntryController(orderNumber: orderNumber))
+      putOrderController(LabdipEntryController(orderNumber: orderNumber))
           .rxMerchandiser
           .value = merchandiser;
 
@@ -573,12 +574,12 @@ void _openNewOrder({
         Get.delete<SamplingEntryController>();
       }
 
-      Get.put(SamplingEntryController(orderNumber: orderNumber))
+      putOrderController(SamplingEntryController(orderNumber: orderNumber))
           .rxMerchandiser
           .value = merchandiser;
 
       view = const CreateSamplingOrderView();
   }
 
-  Get.dialog(AdaptiveDialog(clipBehavior: Clip.hardEdge, child: view));
+  showOrderEntryDialog(view);
 }

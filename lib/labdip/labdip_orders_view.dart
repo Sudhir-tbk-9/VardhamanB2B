@@ -7,6 +7,7 @@ import 'package:vardhman_b2b/common/order_pager.dart';
 import 'package:vardhman_b2b/common/paged_orders_table.dart';
 import 'package:date_field/date_field.dart';
 import 'package:flutter/material.dart';
+import 'package:vardhman_b2b/segment/order_entry_dialog.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:toastification/toastification.dart';
@@ -21,7 +22,6 @@ import 'package:vardhman_b2b/constants.dart';
 import 'package:vardhman_b2b/labdip/create_labdip_order_view.dart';
 import 'package:vardhman_b2b/labdip/labdip_controller.dart';
 import 'package:vardhman_b2b/labdip/labdip_entry_controller.dart';
-import 'package:vardhman_b2b/common/adaptive_dialog.dart';
 
 class LabdipOrdersView extends StatelessWidget {
   const LabdipOrdersView({
@@ -97,8 +97,7 @@ class LabdipOrdersView extends StatelessWidget {
                   );
 
                   Get.dialog(
-                    const AdaptiveDialog(
-                      clipBehavior: Clip.hardEdge,
+                    const OrderEntryDialog(
                       child: CreateLabdipOrderView(),
                     ),
                   );
@@ -189,8 +188,7 @@ class LabdipOrdersView extends StatelessWidget {
                                 );
 
                                 Get.dialog(
-                                  const AdaptiveDialog(
-                                    clipBehavior: Clip.hardEdge,
+                                  const OrderEntryDialog(
                                     child: CreateLabdipOrderView(),
                                   ),
                                 );
