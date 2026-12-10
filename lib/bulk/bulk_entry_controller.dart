@@ -143,6 +143,27 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
 
   final rxUnitPrice = ''.obs;
 
+  /// Fills the line form with the item checked in Stock Check, as a
+  /// selected line fills it: Article, then UOM (Brand, Tex, Ticket and
+  /// Substrate follow from the catalog), then Shade (the unit price is
+  /// fetched), then Quantity. The Stock Check order modal shows them
+  /// locked.
+  void prefillFromStockCheck({
+    required String article,
+    required String uom,
+    required String shade,
+    required String quantity,
+  }) {
+    rxArticle.value = article;
+    rxUomWithDesc.value =
+        '$uom - ${orderReviewController.getUomDescription(uom)}';
+    rxShade.value = shade;
+    rxQuantity.value = quantity;
+
+    debugPrint('[STOCK] Bulk line prefilled from Stock Check: $article / '
+        '$uom / $shade, quantity $quantity');
+  }
+
   final endUseOptions = [
     "Active/sportswear",
     "Apparel",
@@ -1052,7 +1073,9 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
     return inputsInError.isEmpty;
   }
 
-  Future<void> addBulkOrderLine() async {
+  /// Saves the line on the draft order; true when it was added (false:
+  /// fields missing, or a message was shown).
+  Future<bool> addBulkOrderLine() async {
     if (!validateInputs()) {
       // toastification.show(
       //   autoCloseDuration: Duration(seconds: 3),
@@ -1078,7 +1101,7 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
         title: Text('Duplicate Article and Shade combination'),
       );
     } else {
-      _database.managers.draftTable.create(
+      await _database.managers.draftTable.create(
         (o) => o(
           article: rxArticle.value,
           billingType: lineBillingType,
@@ -1116,7 +1139,11 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
       );
 
       _clearForNextLine();
+
+      return true;
     }
+
+    return false;
   }
 
   String get buyerOrOtherName =>
