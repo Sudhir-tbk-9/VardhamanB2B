@@ -20,9 +20,14 @@ import 'package:vardhman_b2b/user/user_controller.dart';
 
 /// Branch plant checked by ORCH_55_BRANCH_STOCK_CHECK: the user's Vardhman
 /// branch, as My Details shows it under "Your Vardhman branch" > Branch
-/// ([UserController.branchPlant]); empty before it is loaded.
-String get stockCheckBranchPlant =>
-    Get.find<UserController>(tag: 'userController').branchPlant.trim();
+/// ([UserController.branchPlant]); empty before it is loaded. PY checks
+/// the MTS plant 1090152 for now.
+String get stockCheckBranchPlant {
+  // for PD
+  // return Get.find<UserController>(tag: 'userController').branchPlant.trim();
+  // for PY
+  return '1090152';
+}
 
 /// Checks stock of one item at the user's branch. Article, Shade and UOM work
 /// as on the New Order forms: the Article is picked from the item catalog,
