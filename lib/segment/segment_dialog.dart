@@ -100,6 +100,10 @@ Future<void> showSegmentDialog() async {
 class SegmentHeaderButton extends StatelessWidget {
   const SegmentHeaderButton({super.key});
 
+  /// On the button, so an order dialog can find where it is on screen and
+  /// show the segment lit up above its backdrop.
+  static final anchorKey = GlobalKey(debugLabel: 'SegmentHeaderButton');
+
   @override
   Widget build(BuildContext context) {
     if (!Get.isRegistered<SegmentController>()) {
@@ -119,6 +123,7 @@ class SegmentHeaderButton extends StatelessWidget {
             : 'Segment: ${segment.title} (${segment.categories.join(', ')})'
                 '\nClick to change',
         child: Material(
+          key: anchorKey,
           color: Colors.white.withAlpha(30),
           shape: StadiumBorder(
             side: BorderSide(color: Colors.white.withAlpha(90)),
@@ -127,42 +132,62 @@ class SegmentHeaderButton extends StatelessWidget {
           child: InkWell(
             onTap: showSegmentDialog,
             hoverColor: Colors.white.withAlpha(30),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 5, 8, 5),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    segment?.icon ?? Icons.category_outlined,
-                    size: 16,
-                    color: Colors.white,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    segment == null
-                        ? 'Segment'
-                        : isCompact
-                            ? segment.code
-                            : '${segment.code} · ${segment.title}',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Icon(
-                    Icons.swap_horiz,
-                    size: 16,
-                    color: Colors.white.withAlpha(200),
-                  ),
-                ],
-              ),
-            ),
+            child: SegmentChipLabel(segment: segment, isCompact: isCompact),
           ),
         ),
       );
     });
+  }
+}
+
+/// The inside of [SegmentHeaderButton]: the segment's icon, code and title.
+class SegmentChipLabel extends StatelessWidget {
+  final OrderSegment? segment;
+
+  final bool isCompact;
+
+  const SegmentChipLabel({
+    super.key,
+    required this.segment,
+    required this.isCompact,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final segment = this.segment;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 5, 8, 5),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            segment?.icon ?? Icons.category_outlined,
+            size: 16,
+            color: Colors.white,
+          ),
+          const SizedBox(width: 6),
+          Text(
+            segment == null
+                ? 'Segment'
+                : isCompact
+                    ? segment.code
+                    : '${segment.code} · ${segment.title}',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(width: 4),
+          Icon(
+            Icons.swap_horiz,
+            size: 16,
+            color: Colors.white.withAlpha(200),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -482,7 +507,6 @@ class _Heading extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 6),
-        
       ],
     );
   }

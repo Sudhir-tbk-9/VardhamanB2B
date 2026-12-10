@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:vardhman_b2b/common/put_order_controller.dart';
+import 'package:vardhman_b2b/segment/order_entry_dialog.dart';
 import 'package:get/get.dart';
 import 'package:vardhman_b2b/app/app_router.dart';
 import 'package:vardhman_b2b/bulk/bulk_entry_controller.dart';
 import 'package:vardhman_b2b/bulk/create_bulk_order_view.dart';
-import 'package:vardhman_b2b/common/adaptive_dialog.dart';
 import 'package:vardhman_b2b/dtm/create_dtm_order_view.dart';
 import 'package:vardhman_b2b/dtm/dtm_entry_controller.dart';
 import 'package:vardhman_b2b/labdip/create_labdip_order_view.dart';
@@ -45,7 +46,7 @@ Future<void> openDraftOrder(DraftOrder draftOrder) async {
         Get.delete<BulkEntryController>();
       }
 
-      Get.put(BulkEntryController(orderNumber: orderNumber));
+      putOrderController(BulkEntryController(orderNumber: orderNumber));
 
       view = const CreateBulkOrderView();
 
@@ -54,7 +55,7 @@ Future<void> openDraftOrder(DraftOrder draftOrder) async {
         Get.delete<DtmEntryController>();
       }
 
-      Get.put(DtmEntryController(orderNumber: orderNumber));
+      putOrderController(DtmEntryController(orderNumber: orderNumber));
 
       view = const CreateDtmOrderView();
 
@@ -63,7 +64,7 @@ Future<void> openDraftOrder(DraftOrder draftOrder) async {
         Get.delete<LabdipEntryController>();
       }
 
-      Get.put(LabdipEntryController(orderNumber: orderNumber));
+      putOrderController(LabdipEntryController(orderNumber: orderNumber));
 
       view = const CreateLabdipOrderView();
 
@@ -73,5 +74,5 @@ Future<void> openDraftOrder(DraftOrder draftOrder) async {
       return;
   }
 
-  Get.dialog(AdaptiveDialog(clipBehavior: Clip.hardEdge, child: view));
+  showOrderEntryDialog(view);
 }
