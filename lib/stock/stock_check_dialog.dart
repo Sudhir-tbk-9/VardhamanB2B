@@ -23,9 +23,10 @@ const mtsBranchPlant = '1090152';
 /// the shade gives the UOM (one: set and locked, several: a choice). The
 /// segments are joined into the JDE 2nd item number ([getItemNumber]:
 /// article padded to 7, UOM to 5, then shade) and sent. The quantity is not
-/// sent: it is compared with the answer, and only whether it is available
-/// is shown, never the stock itself. The header is drawn with the current
-/// theme's backdrop.
+/// sent: it is compared with the answer. Enough: "Available". Too little:
+/// "Not available", with the stock when there is some. Clearing a field
+/// clears the fields after it and the Quantity. The header, drawn with the
+/// current theme's backdrop, carries the note on stock allocation.
 class StockCheckDialog extends StatefulWidget {
   const StockCheckDialog({super.key});
 
@@ -59,8 +60,9 @@ class _StockCheckDialogState extends State<StockCheckDialog> {
   final rxShowErrors = false.obs;
 
   final rxOutcome = _Outcome.none.obs;
-  num _requested = 0;
-  String _checkedItem = '';
+
+  /// Stock JDE gave for the last check.
+  num _available = 0;
 
   final _shadeUomLookup = ShadeUomLookup();
   final _shadeCheck = ShadeJdeCheck(blockSwt: true);
@@ -81,10 +83,16 @@ class _StockCheckDialogState extends State<StockCheckDialog> {
   void initState() {
     super.initState();
 
-    // A changed input makes the last answer stale.
     _workers = [
+      // A changed input makes the last answer stale.
       for (final rx in [rxArticle, rxShade, rxUomWithDesc, rxQuantity])
         ever(rx, (_) => rxOutcome.value = _Outcome.none),
+      // Any other field cleared clears the Quantity too (Article and Shade
+      // clear the fields after them when they are picked or cleared).
+      for (final rx in [rxArticle, rxShade, rxUomWithDesc])
+        ever(rx, (String value) {
+          if (value.trim().isEmpty) rxQuantity.value = '';
+        }),
     ];
   }
 
@@ -239,18 +247,16 @@ class _StockCheckDialogState extends State<StockCheckDialog> {
       return;
     }
 
-    final itemNumber = _itemNumber;
     final requested = num.parse(rxQuantity.value.trim());
 
     final stock = await Api.checkBranchStock(
-      itemNumber: itemNumber,
+      itemNumber: _itemNumber,
       branchPlant: mtsBranchPlant,
     );
 
     if (!mounted) return;
 
-    _requested = requested;
-    _checkedItem = itemNumber;
+    _available = stock?.available ?? 0;
     rxOutcome.value = stock == null
         ? _Outcome.failed
         : stock.available >= requested
@@ -270,8 +276,7 @@ class _StockCheckDialogState extends State<StockCheckDialog> {
     _clearUoms();
     rxShowErrors.value = false;
     rxOutcome.value = _Outcome.none;
-    _requested = 0;
-    _checkedItem = '';
+    _available = 0;
   }
 
   @override
@@ -294,23 +299,18 @@ class _StockCheckDialogState extends State<StockCheckDialog> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
                     Obx(_fields),
-                    const SizedBox(height: 8),
-                    Obx(() => _ItemPreview(itemNumber: _itemNumber)),
                     const SizedBox(height: 16),
                     Obx(
                       () => rxOutcome.value == _Outcome.none
                           ? const SizedBox.shrink()
                           : Padding(
-                              padding: const EdgeInsets.only(bottom: 12),
+                              padding: const EdgeInsets.only(bottom: 16),
                               child: _ResultCard(
                                 outcome: rxOutcome.value,
-                                requested: _requested,
-                                itemNumber: _checkedItem,
+                                available: _available,
                               ),
                             ),
                     ),
-                    const _CustomerCareNote(),
-                    const SizedBox(height: 16),
                     Row(
                       children: <Widget>[
                         OutlinedButton.icon(
@@ -490,22 +490,33 @@ class _Header extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Text(
-                    'STOCK CHECK',
-                    style: TextStyle(
-                      color: Colors.white.withAlpha(180),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 2,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
                   const Text(
-                    'MTS Plant · $mtsBranchPlant',
+                    'Stock Check',
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 20,
                       fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text.rich(
+                    const TextSpan(
+                      children: <InlineSpan>[
+                        TextSpan(
+                          text: 'Note: ',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        TextSpan(
+                          text: 'Stock is subject to availability and may be '
+                              'allocated to other customers. Please place your '
+                              'order immediately to secure the quantity.',
+                        ),
+                      ],
+                    ),
+                    style: TextStyle(
+                      color: Colors.white.withAlpha(220),
+                      fontSize: 13,
+                      height: 1.35,
                     ),
                   ),
                 ],
@@ -523,83 +534,40 @@ class _Header extends StatelessWidget {
   }
 }
 
-/// The item number as it will be sent, spaces shown as dots.
-class _ItemPreview extends StatelessWidget {
-  const _ItemPreview({required this.itemNumber});
-
-  final String itemNumber;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: VardhmanColors.dividerGrey.withAlpha(120),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: <Widget>[
-          Text(
-            'Item number',
-            style: TextStyle(fontSize: 12, color: VardhmanColors.darkGrey),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: SelectableText(
-              itemNumber.trim().isEmpty ? '—' : itemNumber.replaceAll(' ', '·'),
-              style: TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: VardhmanColors.darkGrey,
-                letterSpacing: 1,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
+/// Available, or Not available with the stock JDE has when it is above 0.
+/// The requested quantity is never repeated.
 class _ResultCard extends StatelessWidget {
-  const _ResultCard({
-    required this.outcome,
-    required this.requested,
-    required this.itemNumber,
-  });
+  const _ResultCard({required this.outcome, required this.available});
 
   final _Outcome outcome;
-  final num requested;
-  final String itemNumber;
+  final num available;
 
   @override
   Widget build(BuildContext context) {
-    final quantity = requested == requested.roundToDouble()
-        ? requested.toInt().toString()
-        : requested.toString();
+    final stock = available == available.roundToDouble()
+        ? available.toInt().toString()
+        : available.toString();
 
-    final (Color color, IconData icon, String title, String detail) =
+    final (Color color, IconData icon, String title, String? detail) =
         switch (outcome) {
       _Outcome.available => (
           VardhmanColors.green,
           Icons.check_circle_rounded,
-          'Yes, $quantity is available',
-          'The requested quantity of ${itemNumber.trim()} is available at '
-              'MTS.',
+          'Available',
+          null,
         ),
       _Outcome.short => (
           VardhmanColors.error,
           Icons.cancel_rounded,
-          'Requested quantity not available',
-          '$quantity of ${itemNumber.trim()} is not available at MTS.',
+          'Not available',
+          available > 0 ? 'Available quantity: $stock' : null,
         ),
       _ => (
           VardhmanColors.orange,
           Icons.error_outline_rounded,
           'Could not check stock',
-          'No stock found for ${itemNumber.trim()} at MTS, or the service '
-              'did not respond. Check the details and retry.',
+          'No stock found at MTS, or the service did not respond. Check '
+              'the details and retry.',
         ),
     };
 
@@ -611,7 +579,6 @@ class _ResultCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Icon(icon, color: color, size: 28),
           const SizedBox(width: 12),
@@ -627,56 +594,17 @@ class _ResultCard extends StatelessWidget {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  detail,
-                  style: TextStyle(
-                    color: VardhmanColors.darkGrey,
-                    fontSize: 13,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CustomerCareNote extends StatelessWidget {
-  const _CustomerCareNote();
-
-  @override
-  Widget build(BuildContext context) {
-    final color = VardhmanColors.darkGrey;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: VardhmanColors.lightBlue,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Icon(Icons.support_agent_rounded, size: 20, color: color),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text.rich(
-              TextSpan(
-                children: <InlineSpan>[
-                  const TextSpan(
-                    text: 'Note: ',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const TextSpan(
-                    text: 'Please inform the required quantity to Customer '
-                        'Care so they can block it for you.',
+                if (detail != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    detail,
+                    style: TextStyle(
+                      color: VardhmanColors.darkGrey,
+                      fontSize: 13,
+                    ),
                   ),
                 ],
-                style: TextStyle(color: color, fontSize: 13),
-              ),
+              ],
             ),
           ),
         ],
