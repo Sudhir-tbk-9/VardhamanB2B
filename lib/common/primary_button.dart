@@ -10,12 +10,17 @@ class PrimaryButton extends StatefulWidget {
   /// already shows while the action runs, and the pause made every tap lag.
   final bool wait;
 
+  /// Shows the spinner and ignores taps, for an action this button runs that
+  /// was started elsewhere (e.g. Enter in a field).
+  final bool isBusy;
+
   const PrimaryButton({
     super.key,
     this.iconData,
     required this.text,
     required this.onPressed,
     this.wait = false,
+    this.isBusy = false,
   });
 
   @override
@@ -27,14 +32,16 @@ class _PrimaryButtonState extends State<PrimaryButton> {
 
   @override
   Widget build(BuildContext context) {
+    final isSpinning = isProcessing || widget.isBusy;
+
     final Color color = widget.onPressed == null
         ? Colors.grey
-        : isProcessing
+        : isSpinning
             ? VardhmanColors.darkGrey
             : VardhmanColors.red;
 
     return GestureDetector(
-      onTap: isProcessing
+      onTap: isSpinning
           ? null
           : () async {
               if (widget.onPressed != null) {
@@ -74,14 +81,14 @@ class _PrimaryButtonState extends State<PrimaryButton> {
           borderRadius: BorderRadius.circular(24),
           color: color,
           // Enabled buttons are filled with the theme's primary gradient.
-          gradient: widget.onPressed != null && !isProcessing
+          gradient: widget.onPressed != null && !isSpinning
               ? ThemeVariants.current.primaryFill()
               : null,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            isProcessing
+            isSpinning
                 ? SizedBox(
                     height: 16,
                     width: 16,
@@ -99,7 +106,7 @@ class _PrimaryButtonState extends State<PrimaryButton> {
                         color: Colors.white,
                         size: 16,
                       ),
-            if ((widget.iconData != null || isProcessing) &&
+            if ((widget.iconData != null || isSpinning) &&
                 widget.text.isNotEmpty)
               const SizedBox(width: 8),
             if (widget.text.isNotEmpty)

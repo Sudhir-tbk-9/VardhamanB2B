@@ -459,24 +459,40 @@ class LoginController extends GetxController {
 
     final deviceName = '${deviceInfoString}_$userId';
 
-    final isTokenSuccess = await Api.fetchToken(deviceName);
+    // A token request now and then fails (network blip, AIS busy): tried
+    // up to three times, a moment apart, before "Connection error!".
+    var isTokenSuccess = false;
 
-    if (isTokenSuccess) {
-      return true;
-    } else {
-      toastification.show(
-        autoCloseDuration: Duration(seconds: 3),
-        primaryColor: VardhmanColors.red,
-        title: const Text('Connection error!'),
-        alignment: Alignment.bottomCenter,
-      );
+    for (var attempt = 1; attempt <= 3 && !isTokenSuccess; attempt++) {
+      if (attempt > 1) {
+        await Future.delayed(Duration(seconds: attempt - 1));
+      }
 
-      return false;
+      isTokenSuccess = await Api.fetchToken(deviceName);
     }
+
+    // No toast here: the token is behind the scenes, and "Connection error!"
+    // only puzzled users. Send OTP shows nothing either; a session restore
+    // just shows the password screen. The reason is in the browser console
+    // ([TOKEN], Api.fetchToken).
+    return isTokenSuccess;
   }
 
   Future<void> validateUser() async {
-    final isTokenRefreshed = await refreshToken(rxUserId.value);
+    // Token failed even after refreshToken's own retries: Send OTP runs
+    // again by itself, a few times and a moment apart, with the button
+    // spinning throughout. If JDE still does not answer it stops without a
+    // message (the reason is in the console, [TOKEN]); the button can be
+    // clicked again. Not endless, so a JDE outage does not spin forever.
+    var isTokenRefreshed = false;
+
+    for (var round = 1; round <= 3 && !isTokenRefreshed; round++) {
+      if (round > 1) {
+        await Future.delayed(const Duration(seconds: 2));
+      }
+
+      isTokenRefreshed = await refreshToken(rxUserId.value);
+    }
 
     if (isTokenRefreshed) {
       final userDetailsCompanion = await Api.fetchUserData(rxUserId.value);

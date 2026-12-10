@@ -9,18 +9,19 @@ import 'package:vardhman_b2b/constants.dart';
 import 'package:vardhman_b2b/login/login_controller.dart';
 import 'package:video_player/video_player.dart';
 
-/// Whether an Enter in a field is running its button's action, so a second
-/// Enter (or a held key) does not run it again meanwhile.
-bool _isSubmitting = false;
+/// Whether a step's action (Enter in its field or its button) is running,
+/// so a second Enter, a held key or a click meanwhile does not run it again
+/// (two Send OTPs at once each log out of JDE, losing the other's token).
+final _rxIsSubmitting = false.obs;
 
-/// Runs [action] for Enter in a field, as the field's button would. [action]
+/// Runs [action] for Enter in a field or a click on its button. [action]
 /// is null while that button is disabled.
 Future<void> _submit(Future<void> Function()? action) async {
-  if (action == null || _isSubmitting) {
+  if (action == null || _rxIsSubmitting.value) {
     return;
   }
 
-  _isSubmitting = true;
+  _rxIsSubmitting.value = true;
 
   final loginController = Get.find<LoginController>();
 
@@ -37,7 +38,7 @@ Future<void> _submit(Future<void> Function()? action) async {
   try {
     await action();
   } finally {
-    _isSubmitting = false;
+    _rxIsSubmitting.value = false;
 
     // Still on the same step (wrong OTP, unknown user): back to the field.
     // A new step puts the cursor in its own field.
@@ -344,7 +345,9 @@ class _LoginViewState extends State<LoginView> {
                         PrimaryButton(
                           iconData: Icons.login_outlined,
                           text: 'Send OTP',
-                          onPressed: sendOtp,
+                          onPressed:
+                              sendOtp == null ? null : () => _submit(sendOtp),
+                          isBusy: _rxIsSubmitting.value,
                         ),
                       if (loginController.rxLoginState.value ==
                           LoginState.password)
@@ -362,7 +365,9 @@ class _LoginViewState extends State<LoginView> {
                             PrimaryButton(
                               iconData: Icons.login_outlined,
                               text: 'Login',
-                              onPressed: logIn,
+                              onPressed:
+                                  logIn == null ? null : () => _submit(logIn),
+                              isBusy: _rxIsSubmitting.value,
                             ),
                           ],
                         ),
@@ -386,7 +391,10 @@ class _LoginViewState extends State<LoginView> {
                             PrimaryButton(
                               iconData: Icons.login_outlined,
                               text: 'Verify OTP',
-                              onPressed: verifyOtp,
+                              onPressed: verifyOtp == null
+                                  ? null
+                                  : () => _submit(verifyOtp),
+                              isBusy: _rxIsSubmitting.value,
                             ),
                           ],
                         ),
@@ -411,7 +419,10 @@ class _LoginViewState extends State<LoginView> {
                             PrimaryButton(
                               iconData: Icons.login_outlined,
                               text: 'Set Password',
-                              onPressed: setPassword,
+                              onPressed: setPassword == null
+                                  ? null
+                                  : () => _submit(setPassword),
+                              isBusy: _rxIsSubmitting.value,
                             ),
                           ],
                         ),

@@ -355,8 +355,14 @@ class Api {
 
         return true;
       }
+
+      // debugPrint, not log(): shows in the browser console, so a rare
+      // "Connection error!" at login can be traced to what AIS answered.
+      debugPrint(
+        '[TOKEN] tokenrequest failed: ${response.statusCode} ${response.data}',
+      );
     } catch (e) {
-      log('fetchToken error - $e');
+      debugPrint('[TOKEN] tokenrequest error: $e');
     }
 
     return false;
@@ -371,6 +377,12 @@ class Api {
   }
 
   static Future<bool> logout() async {
+    // No token yet (first Send OTP of the visit): nothing to log out, and
+    // the request only delayed the token request after it.
+    if (!_dio.options.headers.containsKey('JDE-AIS-Auth')) {
+      return true;
+    }
+
     try {
       final response = await _dio.post(
         '/v2/tokenrequest/logout',
