@@ -612,7 +612,7 @@ class _Header extends StatelessWidget {
                     ),
                     style: TextStyle(
                       color: Colors.white.withAlpha(220),
-                      fontSize: 13,
+                      fontSize: 15,
                       height: 1.35,
                     ),
                   ),

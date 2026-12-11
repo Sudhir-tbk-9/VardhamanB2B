@@ -95,7 +95,7 @@ class _StockOrderDialogState extends State<_StockOrderDialog> {
     rxIsContinuing.value = true;
 
     try {
-      final added = await _controller.addBulkOrderLine();
+      final added = await _controller.addBulkOrderLine(fromStockCheck: true);
 
       if (!mounted) return;
 

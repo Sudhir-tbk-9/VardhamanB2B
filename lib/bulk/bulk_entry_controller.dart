@@ -215,6 +215,45 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
 
   final rxSelectedBulkOrderLines = <DraftTableData>[].obs;
 
+  /// Line numbers of the lines placed from Stock Check
+  /// ([openStockCheckOrder]): their Quantity is the one checked and cannot
+  /// be changed until the order is submitted. Kept for this screen only
+  /// (not in the draft table).
+  final rxStockCheckLineNumbers = <int>{}.obs;
+
+  bool isStockCheckLine(DraftTableData line) =>
+      rxStockCheckLineNumbers.contains(line.lineNumber);
+
+  /// The form's Quantity is locked while a Stock Check line is selected and
+  /// the form still has its Article. Another Article (or none) is a new
+  /// item: Quantity is free again, and cleared ([_quantityLockWorker]).
+  bool get isQuantityLocked => rxSelectedBulkOrderLines.any(
+        (line) => isStockCheckLine(line) && line.article == rxArticle.value,
+      );
+
+  bool _wasQuantityLocked = false;
+
+  /// Clears the Quantity when it stops being locked (the Stock Check line
+  /// deselected, or its Article changed or cleared): the checked quantity
+  /// is not carried to another line.
+  Worker? _quantityLockWorker;
+
+  void _onQuantityLockChanged() {
+    final isLocked = isQuantityLocked;
+
+    if (_wasQuantityLocked && !isLocked) {
+      rxQuantity.value = '';
+
+      debugPrint('[STOCK] Quantity unlocked and cleared: not the Stock '
+          'Check line\'s article any more');
+    }
+
+    _wasQuantityLocked = isLocked;
+  }
+
+  /// The line type for [line]: 'S' for a line from Stock Check, else empty.
+  String lineTypeOf(DraftTableData line) => isStockCheckLine(line) ? 'S' : '';
+
   final Database _database = Get.find();
 
   final UserController _userController = Get.find(tag: 'userController');
@@ -271,6 +310,11 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
     );
 
     rxArticle.listen(articleListener);
+
+    _quantityLockWorker = everAll(
+      [rxSelectedBulkOrderLines, rxArticle, rxStockCheckLineNumbers],
+      (_) => _onQuantityLockChanged(),
+    );
 
     rxBuyerName.listen(buyerNameListener);
 
@@ -853,6 +897,8 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
   void onClose() {
     _shipToWorker?.dispose();
 
+    _quantityLockWorker?.dispose();
+
     super.onClose();
   }
 
@@ -1075,7 +1121,9 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
 
   /// Saves the line on the draft order; true when it was added (false:
   /// fields missing, or a message was shown).
-  Future<bool> addBulkOrderLine() async {
+  /// [fromStockCheck]: the line is the item checked in Stock Check, its
+  /// Quantity locked from now on ([rxStockCheckLineNumbers]).
+  Future<bool> addBulkOrderLine({bool fromStockCheck = false}) async {
     if (!validateInputs()) {
       // toastification.show(
       //   autoCloseDuration: Duration(seconds: 3),
@@ -1101,6 +1149,8 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
         title: Text('Duplicate Article and Shade combination'),
       );
     } else {
+      final lineNumber = _lastLineNumber + 1;
+
       await _database.managers.draftTable.create(
         (o) => o(
           article: rxArticle.value,
@@ -1113,7 +1163,7 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
           endUse: rxEndUse.value,
           firstLightSource: rxFirstLightSource.value,
           lab: '${rxL.value},${rxA.value},${rxB.value}',
-          lineNumber: _lastLineNumber + 1,
+          lineNumber: lineNumber,
           orderNumber: orderNumber,
           orderType: 'BK',
           quantity: int.tryParse(rxQuantity.value) ?? 1,
@@ -1138,6 +1188,13 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
         mode: drift.InsertMode.insertOrReplace,
       );
 
+      if (fromStockCheck) {
+        rxStockCheckLineNumbers.add(lineNumber);
+
+        debugPrint('[STOCK] Bulk line $lineNumber from Stock Check: '
+            'LineType S, Quantity locked');
+      }
+
       _clearForNextLine();
 
       return true;
@@ -1151,6 +1208,12 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
 
   Future<void> updateBulkOrderLine() async {
     final selectedBulkOrderLine = rxSelectedBulkOrderLines.first;
+
+    // A Stock Check line keeps the quantity checked, unless its Article
+    // was changed: then it is a new item, with the Quantity typed, and no
+    // longer a Stock Check line.
+    final keepsStockCheckQuantity = isStockCheckLine(selectedBulkOrderLine) &&
+        rxArticle.value == selectedBulkOrderLine.article;
 
     if (!validateInputs()) {
       // toastification.show(
@@ -1195,7 +1258,11 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
               lineNumber: drift.Value(selectedBulkOrderLine.lineNumber),
               orderNumber: drift.Value(selectedBulkOrderLine.orderNumber),
               orderType: drift.Value(selectedBulkOrderLine.orderType),
-              quantity: drift.Value(int.tryParse(rxQuantity.value) ?? 1),
+              quantity: drift.Value(
+                keepsStockCheckQuantity
+                    ? selectedBulkOrderLine.quantity
+                    : int.tryParse(rxQuantity.value) ?? 1,
+              ),
               requestType: drift.Value(rxRequestType.value),
               secondLightSource: drift.Value(rxSecondLightSource.value),
               shade: drift.Value(rxShade.value),
@@ -1215,6 +1282,10 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
               unitPrice: drift.Value(double.tryParse(rxUnitPrice.value)),
             ),
           );
+
+      if (!keepsStockCheckQuantity) {
+        rxStockCheckLineNumbers.remove(selectedBulkOrderLine.lineNumber);
+      }
 
       // Back to adding.
       rxSelectedBulkOrderLines.clear();
@@ -1252,6 +1323,9 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
           .filter((f) => f.orderNumber.equals(orderNumber))
           .filter((f) => f.lineNumber.equals(bulkOrderLine.lineNumber))
           .delete();
+
+      // A later line may get this number again.
+      rxStockCheckLineNumbers.remove(bulkOrderLine.lineNumber);
     }
 
     rxSelectedBulkOrderLines.clear();
@@ -1436,10 +1510,13 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
       b2bOrderNumber: 'B2BB$submitBulkOrderNumber',
       merchandiserName: rxMerchandiser.value,
       bulkEntryLines: rxBulkOrderLines,
+      lineTypeOf: lineTypeOf,
     );
 
     if (isSubmitted) {
       _submitOrderNumber = null;
+
+      rxStockCheckLineNumbers.clear();
 
       _database.managers.draftTable
           .filter((f) => f.orderNumber.equals(orderNumber))
@@ -1472,6 +1549,8 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
     final deleted = await _database.managers.draftTable
         .filter((f) => f.orderNumber.equals(orderNumber))
         .delete();
+
+    rxStockCheckLineNumbers.clear();
 
     debugPrint('[BULK IMPORT] $deleted earlier line(s) of this order cleared');
   }

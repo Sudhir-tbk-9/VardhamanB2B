@@ -221,6 +221,7 @@ class OrderReviewController extends GetxController {
     required String merchandiserName,
     required String b2bOrderNumber,
     required List<DraftTableData> bulkEntryLines,
+    String Function(DraftTableData line)? lineTypeOf,
   }) async {
     bool isSubmitted = false;
 
@@ -233,6 +234,7 @@ class OrderReviewController extends GetxController {
       company: _userController.rxCustomerDetail.value.companyCode,
       orderTakenBy: _userController.rxUserDetail.value.role,
       bulkEntryLines: bulkEntryLines,
+      lineTypeOf: lineTypeOf,
     );
 
     rxIsProcessing.value = false;

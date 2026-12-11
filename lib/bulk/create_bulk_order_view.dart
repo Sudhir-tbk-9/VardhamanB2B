@@ -648,6 +648,10 @@ class CreateBulkOrderView extends StatelessWidget {
                                                 child: NewOrderTextField(
                                                   labelText: 'Quantity',
                                                   isRequired: true,
+                                                  // A Stock Check line keeps
+                                                  // the quantity checked.
+                                                  isEnabled: !bulkEntryController
+                                                      .isQuantityLocked,
                                                   maxLength: 10,
                                                   rxString: bulkEntryController
                                                       .rxQuantity,

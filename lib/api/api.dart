@@ -3389,6 +3389,7 @@ class Api {
     required String company,
     required String orderTakenBy,
     required List<DraftTableData> bulkEntryLines,
+    String Function(DraftTableData line)? lineTypeOf,
   }) async {
     var billingType = 'B';
 
@@ -3431,12 +3432,20 @@ class Api {
             if (bulkEntryLine.requestedDate != null)
               "RequestDate":
                   DateFormat('MM/dd/yyyy').format(bulkEntryLine.requestedDate!),
+            // 'S' for a line placed from Stock Check. Taken out of the
+            // request below: not sent until JDE takes the key.
+            "LineType": lineTypeOf?.call(bulkEntryLine) ?? '',
           };
         },
       ).toList(),
     };
 
     if (kDebugMode) log(jsonEncode(payload));
+
+    // LineType is not sent for now.
+    for (final line in payload['Detail']!) {
+      line.remove('LineType');
+    }
 
     try {
       final response = await _dio.post(
