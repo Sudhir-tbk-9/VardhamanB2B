@@ -656,11 +656,13 @@ class _ResultPopup extends StatelessWidget {
   Widget build(BuildContext context) {
     final stock = _formatQuantity(available);
 
-    final String? buttonText = switch (outcome) {
-      _Outcome.available => 'Place Order',
-      _Outcome.short => 'Place Order with available qty',
-      _ => null,
-    };
+    // UAT-7: Place Order is off, only the availability text is shown.
+    // final String? buttonText = switch (outcome) {
+    //   _Outcome.available => 'Place Order',
+    //   _Outcome.short => 'Place Order with available qty',
+    //   _ => null,
+    // };
+    const String? buttonText = null;
 
     final (Color color, IconData icon, String title, String? detail) =
         switch (outcome) {
