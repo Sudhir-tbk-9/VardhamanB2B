@@ -6,6 +6,7 @@ import 'package:vardhman_b2b/common/close_popup_on_resize.dart';
 import 'package:vardhman_b2b/common/new_order_text_field.dart';
 import 'package:vardhman_b2b/common/popup_keyboard_navigation.dart';
 import 'package:vardhman_b2b/common/secondary_button.dart';
+import 'package:vardhman_b2b/common/thread_loader.dart';
 import 'package:vardhman_b2b/constants.dart';
 
 class CatalogSearchField extends StatelessWidget {
@@ -153,6 +154,13 @@ class CatalogSearchField extends StatelessWidget {
                                 ),
                               ),
                               showSearchBox: isSearchboxEnabled,
+                              // The portal's loader while the list loads
+                              // (waitForItems: Shades, Articles...).
+                              loadingBuilder: (context, searchEntry) =>
+                                  const Padding(
+                                padding: EdgeInsets.all(16),
+                                child: Center(child: ThreadLoader(width: 100)),
+                              ),
                               emptyBuilder: emptyText == null
                                   ? null
                                   : (context, searchEntry) => Padding(

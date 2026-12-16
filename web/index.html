@@ -39,6 +39,85 @@
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
+  <!-- Start-up loader: the app's ThreadLoader (lib/common/thread_loader.dart),
+       drawn while the app downloads; removed at the app's first frame. -->
+  <style>
+    #boot-loader {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #ffffff;
+      z-index: 9999;
+      transition: opacity 250ms ease;
+    }
+  </style>
+  <div id="boot-loader" role="progressbar" aria-label="Loading">
+    <svg width="140" height="28" viewBox="0 0 140 28">
+      <path id="boot-thread" fill="none" stroke="#E61E31" stroke-width="2.5"
+            stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M114 12 L140 14 L114 16 Z" fill="#424242"/>
+      <ellipse cx="111" cy="14" rx="6" ry="3" fill="none" stroke="#424242"
+               stroke-width="1.8"/>
+    </svg>
+  </div>
+  <script>
+    (function () {
+      var loader = document.getElementById('boot-loader');
+      var thread = document.getElementById('boot-thread');
+      var width = 140, midY = 14, needleLength = 34;
+      var threadEnd = width - needleLength;
+      var running = true;
+
+      // The thread in the saved theme's primary colour (ThemeController
+      // keeps the theme id in shared_preferences: "flutter.themeVariant").
+      // Keep in step with lib/app/theme_variants.dart.
+      var primaries = {
+        vardhman_red: '#E61E31',
+        thread_spectrum: '#00838F',
+        indigo_navy: '#283593',
+        ocean_teal: '#00897B',
+        royal_purple: '#6A1B9A',
+        charcoal_gold: '#B07D12',
+        forest_green: '#2E7D32',
+        sunset_blaze: '#E53935',
+        ocean_aurora: '#1565C0',
+        royal_twilight: '#6A1FD1',
+        silk_weave: '#AD1457',
+        midnight_stars: '#3949AB'
+      };
+      var themeId = 'thread_spectrum';
+      try {
+        var saved = localStorage.getItem('flutter.themeVariant');
+        if (saved) themeId = JSON.parse(saved);
+      } catch (e) {}
+      thread.setAttribute('stroke', primaries[themeId] || primaries.thread_spectrum);
+
+      function draw(time) {
+        if (!running) return;
+        var phase = (time % 1200) / 1200 * 2 * Math.PI;
+        var d = '';
+        for (var x = 0; x <= threadEnd; x += 2) {
+          var slack = 1 - x / threadEnd;
+          var y = midY + Math.sin(x / 11 + phase) * 9 * slack;
+          d += (x === 0 ? 'M' : 'L') + x + ' ' + y.toFixed(2) + ' ';
+        }
+        d += 'L' + (threadEnd + 3) + ' ' + midY;
+        thread.setAttribute('d', d);
+        requestAnimationFrame(draw);
+      }
+      requestAnimationFrame(draw);
+
+      window.addEventListener('flutter-first-frame', function () {
+        loader.style.opacity = '0';
+        setTimeout(function () {
+          running = false;
+          loader.remove();
+        }, 250);
+      });
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

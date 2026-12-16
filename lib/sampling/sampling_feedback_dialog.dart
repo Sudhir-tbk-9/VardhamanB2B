@@ -12,6 +12,7 @@ import 'package:vardhman_b2b/orders/order_review_controller.dart';
 import 'package:vardhman_b2b/common/adaptive_dialog.dart';
 import 'package:vardhman_b2b/common/close_popup_on_resize.dart';
 import 'package:vardhman_b2b/common/table_header.dart';
+import 'package:vardhman_b2b/common/thread_loader.dart';
 
 class SamplingFeedbackDialog extends StatelessWidget {
   SamplingFeedbackDialog({super.key});
@@ -289,6 +290,15 @@ class SamplingFeedbackDialog extends StatelessWidget {
                                                 ),
                                               ),
                                               showSearchBox: true,
+                                              loadingBuilder:
+                                                  (context, searchEntry) =>
+                                                      const Padding(
+                                                padding: EdgeInsets.all(16),
+                                                child: Center(
+                                                  child:
+                                                      ThreadLoader(width: 100),
+                                                ),
+                                              ),
                                               fit: FlexFit.loose,
                                               searchDelay:
                                                   Duration(milliseconds: 0),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:vardhman_b2b/common/thread_loader.dart';
 import 'package:vardhman_b2b/constants.dart';
 
 /// Makes the [SecondaryButton]s under it compact, for buttons placed inside
@@ -82,24 +83,14 @@ class _SecondaryButtonState extends State<SecondaryButton> {
             color: Colors.grey,
             width: 0.5,
           ),
-          color: widget.onPressed == null || isProcessing
-              ? Colors.grey
-              : Colors.white,
+          // Stays white while processing: a grey fill hid the loader.
+          color: widget.onPressed == null ? Colors.grey : Colors.white,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             isProcessing
-                ? SizedBox(
-                    height: iconSize - 2,
-                    width: iconSize - 2,
-                    child: CircularProgressIndicator(
-                      strokeWidth: isCompact ? 2 : 2.5,
-                      valueColor: AlwaysStoppedAnimation(
-                        VardhmanColors.red,
-                      ),
-                    ),
-                  )
+                ? SmallThreadLoader(height: iconSize - 2)
                 : widget.iconData == null
                     ? const SizedBox(width: 0.0, height: 0.0)
                     : Icon(

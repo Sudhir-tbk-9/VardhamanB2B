@@ -11,6 +11,7 @@ import 'package:vardhman_b2b/api/api.dart';
 import 'package:vardhman_b2b/common/shade_jde_check.dart';
 import 'package:vardhman_b2b/orders/order_line_payload.dart';
 import 'package:vardhman_b2b/common/shade_uom_lookup.dart';
+import 'package:vardhman_b2b/common/thread_loader.dart';
 import 'package:vardhman_b2b/api/buyer_info.dart';
 import 'package:vardhman_b2b/api/item_catalog_info.dart';
 import 'package:vardhman_b2b/bulk/excel_import_dialog.dart';
@@ -1572,10 +1573,13 @@ class BulkEntryController extends GetxController with DirectDeliveryTc {
       const PopScope(
         canPop: false,
         child: Center(
-          child: SizedBox(
-            width: 36,
-            height: 36,
-            child: CircularProgressIndicator(strokeWidth: 3),
+          child: Material(
+            color: Colors.white,
+            shape: StadiumBorder(),
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+              child: ThreadLoader(),
+            ),
           ),
         ),
       ),

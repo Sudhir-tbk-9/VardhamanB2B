@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:vardhman_b2b/app/theme_variants.dart';
+import 'package:vardhman_b2b/common/thread_loader.dart';
 import 'package:vardhman_b2b/constants.dart';
 
 class PrimaryButton extends StatefulWidget {
@@ -37,8 +38,12 @@ class _PrimaryButtonState extends State<PrimaryButton> {
     final Color color = widget.onPressed == null
         ? Colors.grey
         : isSpinning
-            ? VardhmanColors.darkGrey
+            ? ThemeVariants.current.primary
             : VardhmanColors.red;
+
+    // While spinning: white, the thread loader and the text in the theme's
+    // colour (a dark fill hid the loader).
+    final isWhite = isSpinning && widget.onPressed != null;
 
     return GestureDetector(
       onTap: isSpinning
@@ -79,7 +84,7 @@ class _PrimaryButtonState extends State<PrimaryButton> {
             width: 1.5,
           ),
           borderRadius: BorderRadius.circular(24),
-          color: color,
+          color: isWhite ? Colors.white : color,
           // Enabled buttons are filled with the theme's primary gradient.
           gradient: widget.onPressed != null && !isSpinning
               ? ThemeVariants.current.primaryFill()
@@ -89,16 +94,7 @@ class _PrimaryButtonState extends State<PrimaryButton> {
           mainAxisSize: MainAxisSize.min,
           children: [
             isSpinning
-                ? SizedBox(
-                    height: 16,
-                    width: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.5,
-                      valueColor: AlwaysStoppedAnimation(
-                        VardhmanColors.red,
-                      ),
-                    ),
-                  )
+                ? const SmallThreadLoader(height: 16)
                 : widget.iconData == null
                     ? const SizedBox(width: 0.0, height: 0.0)
                     : Icon(
@@ -112,9 +108,9 @@ class _PrimaryButtonState extends State<PrimaryButton> {
             if (widget.text.isNotEmpty)
               Text(
                 widget.text,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13,
-                  color: Colors.white,
+                  color: isWhite ? color : Colors.white,
                 ),
               ),
           ],

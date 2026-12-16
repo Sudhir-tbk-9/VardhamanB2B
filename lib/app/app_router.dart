@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:go_router/go_router.dart';
-import 'package:vardhman_b2b/common/vardhman_loader.dart';
+import 'package:vardhman_b2b/common/thread_loader.dart';
 import 'package:vardhman_b2b/home/home_controller.dart';
 import 'package:vardhman_b2b/home/home_scaffold.dart';
 import 'package:vardhman_b2b/login/login_controller.dart';
@@ -135,7 +135,7 @@ class _LoginGate extends StatelessWidget {
         LoginState.loggedIn =>
           const Scaffold(
             body: Center(
-              child: VardhmanLoader(),
+              child: ThreadLoader(),
             ),
           ),
         _ => LoginView(),

@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:vardhman_b2b/common/thread_loader.dart';
 
 /// A vertical scroll that builds only as many rows as fill the window, then
 /// adds a page more each time the bottom comes near, with a spinner below
@@ -107,11 +108,7 @@ class _PagedScrollState extends State<PagedScroll> {
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 12),
                       child: Center(
-                        child: SizedBox(
-                          width: 24,
-                          height: 24,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
+                        child: ThreadLoader(width: 100),
                       ),
                     ),
                 ],
