@@ -725,7 +725,7 @@ class _ResultPopup extends StatelessWidget {
           children: <Widget>[
             // Icon, answer and its button on one line.
             Padding(
-              padding: EdgeInsets.only(bottom: buttonText == null ? 0 : 16),
+              padding: const EdgeInsets.only(bottom: 16),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
