@@ -341,23 +341,27 @@ class _StockCheckDialogState extends State<StockCheckDialog> {
 
     final available = stock?.available ?? 0;
 
+    final outcome = stock == null
+        ? result.error == BranchStockError.itemNotFound
+            ? _Outcome.itemNotFound
+            : _Outcome.failed
+        : available >= requested
+            ? _Outcome.available
+            : available > 0
+                ? _Outcome.short
+                : _Outcome.none;
+
     final placeOrder = await showDialog<bool>(
       context: context,
-      builder: (_) => _ResultPopup(
-        outcome: stock == null
-            ? result.error == BranchStockError.itemNotFound
-                ? _Outcome.itemNotFound
-                : _Outcome.failed
-            : available >= requested
-                ? _Outcome.available
-                : available > 0
-                    ? _Outcome.short
-                    : _Outcome.none,
-        available: available,
-      ),
+      builder: (_) => _ResultPopup(outcome: outcome, available: available),
     );
 
     if (placeOrder == true && mounted) {
+      // Short of stock: the order is placed for what is available.
+      if (outcome == _Outcome.short) {
+        rxQuantity.value = _formatQuantity(available);
+      }
+
       await _placeOrder();
     }
   }
@@ -631,11 +635,17 @@ class _Header extends StatelessWidget {
   }
 }
 
+/// [value] without a trailing ".0" when it is whole.
+String _formatQuantity(num value) => value == value.roundToDouble()
+    ? value.toInt().toString()
+    : value.toString();
+
 /// The answer of a check in a small popup: "Available", "Available
 /// quantity is N" when there is less than asked, "Not available" when there
-/// is none. The requested quantity is never repeated. Only when all of it
-/// is in stock, Place Order closes it with true; the cross (or a tap
-/// outside) closes it.
+/// is none. The requested quantity is never repeated. The answer and its
+/// button sit side by side: Place Order when all of it is in stock, Place
+/// Order with available qty when there is less; either closes it with true.
+/// The cross (or a tap outside) closes it.
 class _ResultPopup extends StatelessWidget {
   const _ResultPopup({required this.outcome, required this.available});
 
@@ -644,9 +654,13 @@ class _ResultPopup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final stock = available == available.roundToDouble()
-        ? available.toInt().toString()
-        : available.toString();
+    final stock = _formatQuantity(available);
+
+    final String? buttonText = switch (outcome) {
+      _Outcome.available => 'Place Order',
+      _Outcome.short => 'Place Order with available qty',
+      _ => null,
+    };
 
     final (Color color, IconData icon, String title, String? detail) =
         switch (outcome) {
@@ -699,29 +713,42 @@ class _ResultPopup extends StatelessWidget {
       ),
       titlePadding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
       contentPadding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-      actionsPadding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
       content: ConstrainedBox(
-        constraints: const BoxConstraints(minWidth: 260, maxWidth: 340),
+        constraints: BoxConstraints(
+          minWidth: 260,
+          maxWidth: buttonText == null ? 340 : 560,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            // Icon and answer on one line.
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Icon(icon, color: color, size: 26),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    title,
-                    style: TextStyle(
-                      color: color,
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
+            // Icon, answer and its button on one line.
+            Padding(
+              padding: EdgeInsets.only(bottom: buttonText == null ? 0 : 16),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Icon(icon, color: color, size: 26),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      title,
+                      style: TextStyle(
+                        color: color,
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                  if (buttonText != null) ...[
+                    const SizedBox(width: 20),
+                    PrimaryButton(
+                      text: buttonText,
+                      iconData: Icons.shopping_cart_checkout_rounded,
+                      onPressed: () async => Navigator.of(context).pop(true),
+                    ),
+                  ],
+                ],
+              ),
             ),
             if (detail != null) ...[
               const SizedBox(height: 8),
@@ -734,16 +761,6 @@ class _ResultPopup extends StatelessWidget {
           ],
         ),
       ),
-      actionsAlignment: MainAxisAlignment.center,
-      actions: <Widget>[
-        // Only when the whole quantity is in stock.
-        if (outcome == _Outcome.available)
-          PrimaryButton(
-            text: 'Place Order',
-            iconData: Icons.shopping_cart_checkout_rounded,
-            onPressed: () async => Navigator.of(context).pop(true),
-          ),
-      ],
     );
   }
 }
