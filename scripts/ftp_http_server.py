@@ -1,5 +1,5 @@
-import os
-from http.server import HTTPServer, BaseHTTPRequestHandler
+import io
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from ftplib import FTP
 import json
 import base64
@@ -19,9 +19,14 @@ PASSWORD = 'OAIIJDoijf@#'
 CERT_FILE = 'cert.pem'  # Path to your certificate file
 KEY_FILE = 'key.pem'  # Path to your key file
 
+# Seconds before a silent client or FTP server is given up on. Without them
+# one client that stopped reading froze the whole server (2026-12-17).
+CLIENT_TIMEOUT = 30
+FTP_TIMEOUT = 30
+
 def get_ftp_files(directory):
     """Fetches the list of files and directories from the FTP server."""
-    ftp = FTP(FTP_HOST)
+    ftp = FTP(FTP_HOST, timeout=FTP_TIMEOUT)
     ftp.login(FTP_USER, FTP_PASS)
     ftp.cwd(directory)
     files = ftp.nlst()
@@ -29,16 +34,32 @@ def get_ftp_files(directory):
     return files
 
 def download_ftp_file(directory, filename):
-    """Downloads a file from the FTP server."""
-    ftp = FTP(FTP_HOST)
+    """Downloads a file from the FTP server and returns its bytes.
+
+    Kept in memory, not written to the working folder: requests now run in
+    parallel, and two of the same file must not share one file on disk.
+    """
+    ftp = FTP(FTP_HOST, timeout=FTP_TIMEOUT)
     ftp.login(FTP_USER, FTP_PASS)
     ftp.cwd(directory)
-    with open(filename, 'wb') as f:
-        ftp.retrbinary(f'RETR {filename}', f.write)
+    buffer = io.BytesIO()
+    ftp.retrbinary(f'RETR {filename}', buffer.write)
     ftp.quit()
+    return buffer.getvalue()
 
 class BasicAuthHandler(BaseHTTPRequestHandler):
     """HTTP request handler with basic authentication."""
+
+    # Socket timeout per connection (TLS handshake, reading the request and
+    # writing the reply): a stuck client ends its own thread only.
+    timeout = CLIENT_TIMEOUT
+
+    def setup(self):
+        # TLS handshake here, in this request's thread and under its timeout
+        # (the listening socket does not do it on accept, see __main__).
+        self.request.settimeout(self.timeout)
+        self.request.do_handshake()
+        super().setup()
 
     def do_AUTHHEAD(self):
         self.send_response(401)
@@ -88,13 +109,12 @@ class BasicAuthHandler(BaseHTTPRequestHandler):
             filename = parts[-1]
 
             try:
-                download_ftp_file(directory, filename)
+                data = download_ftp_file(directory, filename)
                 self.send_response(200)
                 self.send_header('Content-Disposition', f'attachment; filename="{filename}"')
+                self.send_header('Content-Length', str(len(data)))
                 self.end_headers()
-                with open(filename, 'rb') as f:
-                    self.wfile.write(f.read())
-                os.remove(filename)
+                self.wfile.write(data)
             except Exception as e:
                 self.send_response(404)
                 self.send_header('Content-Type', 'application/json')
@@ -108,11 +128,16 @@ class BasicAuthHandler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps({"error": "Endpoint not found"}).encode('utf-8'))
 
 if __name__ == '__main__':
-    httpd = HTTPServer(('0.0.0.0', HTTP_PORT), BasicAuthHandler)
+    # One thread per request (daemon threads), so a slow or stuck client
+    # no longer blocks everyone else.
+    httpd = ThreadingHTTPServer(('0.0.0.0', HTTP_PORT), BasicAuthHandler)
     # Create an SSL context
     ssl_context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     ssl_context.load_cert_chain(certfile=CERT_FILE, keyfile=KEY_FILE)
-    # Wrap the server socket with SSL
-    httpd.socket = ssl_context.wrap_socket(httpd.socket, server_side=True)
+    # Wrap the server socket with SSL. The handshake is left to the request's
+    # own thread (under its timeout) instead of accept() in the main loop,
+    # where a client that never finishes it blocked every other request.
+    httpd.socket = ssl_context.wrap_socket(
+        httpd.socket, server_side=True, do_handshake_on_connect=False)
     print(f"Starting server on port {HTTP_PORT} with SSL...")
     httpd.serve_forever()
