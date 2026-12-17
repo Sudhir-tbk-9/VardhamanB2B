@@ -497,21 +497,6 @@ class _LoginViewState extends State<LoginView> {
                             ),
                           ],
                         ),
-                        Row(
-                          mainAxisSize: MainAxisSize.max,
-                          children: <Widget>[
-                            Icon(
-                              Icons.email,
-                              color: VardhmanColors.red,
-                            ),
-                            SizedBox(width: 8),
-                            const Flexible(
-                              child: Text(
-                                'info@vardhmanthreads.in',
-                              ),
-                            ),
-                          ],
-                        )
                       ],
                     ),
                   ),
@@ -519,11 +504,19 @@ class _LoginViewState extends State<LoginView> {
                     isTight: false,
                     isCompact: isCompact,
                     child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                      // Phone: left, in line with the address and phone.
+                      mainAxisAlignment: isCompact
+                          ? MainAxisAlignment.start
+                          : MainAxisAlignment.center,
                       children: <Widget>[
-                        Flexible(
+                        Icon(
+                          Icons.email,
+                          color: VardhmanColors.red,
+                        ),
+                        SizedBox(width: 8),
+                        const Flexible(
                           child: Text(
-                            'Designed and Developed by\nAUSM INFOTECH Pvt. Ltd.',
+                            'info@vardhmanthreads.in',
                           ),
                         ),
                       ],
