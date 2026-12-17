@@ -20,6 +20,10 @@ class _OpenViewState extends State<OpenView> {
   /// by picking a row.
   bool _showReview = false;
 
+  /// Keeps the list (tab, scroll position, filters) when it moves between
+  /// the two-pane layout and full width.
+  final _listKey = GlobalKey();
+
   @override
   Widget build(BuildContext context) {
     final invoicesController = Get.find<InvoicesController>();
@@ -30,26 +34,32 @@ class _OpenViewState extends State<OpenView> {
           final selectedCount =
               invoicesController.rxSelectedInvoiceInfos.length;
 
+          final list = OpenInvoicesView(key: _listKey);
+
           return LoadingOverlay(
             isLoading: invoicesController.isLoaderShown,
-            child: MasterDetailLayout(
-              master: OpenInvoicesView(),
-              detail: InvoiceReviewView(),
-              showDetail: _showReview,
-              onBack: () => setState(() => _showReview = false),
-              backLabel: 'Open Invoices',
-              masterBar: Align(
-                alignment: Alignment.centerRight,
-                child: PrimaryButton(
-                  text: selectedCount > 0
-                      ? 'Review & Pay ($selectedCount)'
-                      : invoicesController.rxLastPayment.value != null
-                          ? 'Last Payment'
-                          : 'Review',
-                  onPressed: () async => setState(() => _showReview = true),
+            // Paid rows open nothing: the list takes the whole screen, with
+            // no review pane. The other tabs keep list + review.
+            child: invoicesController.isPaidTab
+                ? list
+                : MasterDetailLayout(
+                    master: list,
+                    detail: InvoiceReviewView(),
+                    showDetail: _showReview,
+                    onBack: () => setState(() => _showReview = false),
+                    backLabel: 'Open Invoices',
+                    masterBar: Align(
+                      alignment: Alignment.centerRight,
+                      child: PrimaryButton(
+                        text: selectedCount > 0
+                            ? 'Review & Pay ($selectedCount)'
+                            : invoicesController.rxLastPayment.value != null
+                                ? 'Last Payment'
+                                : 'Review',
+                        onPressed: () async => setState(() => _showReview = true),
+                      ),
+                    ),
                 ),
-              ),
-            ),
           );
         },
       ),

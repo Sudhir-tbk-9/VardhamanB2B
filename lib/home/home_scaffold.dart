@@ -23,7 +23,6 @@ import 'package:vardhman_b2b/labdip/labdip_view.dart';
 import 'package:vardhman_b2b/login/login_controller.dart';
 import 'package:vardhman_b2b/open/open_view.dart';
 import 'package:vardhman_b2b/orders/order_list_filters.dart';
-import 'package:vardhman_b2b/paid/paid_view.dart';
 import 'package:vardhman_b2b/sampling/sampling_view.dart';
 import 'package:vardhman_b2b/segment/segment_dialog.dart';
 import 'package:vardhman_b2b/user/my_details_dialog.dart';
@@ -496,7 +495,7 @@ class _HomeScaffoldState extends State<HomeScaffold> {
                   ),
                   Expanded(
                     // Order matches the nav rail indexes: 0–3 orders,
-                    // 4–5 payments (see NavRail).
+                    // 4 invoices, with Paid as its tab (see NavRail).
                     child: LazyIndexedStack(
                       index: widget.tabIndex,
                       children: const <Widget>[
@@ -505,7 +504,6 @@ class _HomeScaffoldState extends State<HomeScaffold> {
                         DtmView(),
                         BulkView(),
                         OpenView(),
-                        PaidView(),
                       ],
                     ),
                   ),

@@ -60,40 +60,7 @@ class PaidInvoicesView extends StatelessWidget {
                         ),
                       ),
                     ),
-                    child: paidInvoices.isEmpty
-                        ? Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                'No Paid Invoices',
-                                style:
-                                    TextStyle(color: VardhmanColors.darkGrey),
-                              ),
-                              SizedBox(
-                                height: 16,
-                              ),
-                            ],
-                          )
-                        : Column(
-                            children: [
-                              Expanded(
-                                child: MinWidthScroll(
-                                  minWidth: PaidInvoicesList.minWidth,
-                                  // Rows are built a window at a time as they
-                                  // scroll into view.
-                                  child: PagedScroll(
-                                    itemCount: paidInvoices.length,
-                                    builder: (context, shownCount) =>
-                                        PaidInvoicesList(
-                                      invoicesDetails: paidInvoices
-                                          .take(shownCount)
-                                          .toList(),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
+                    child: const PaidInvoicesBody(),
                   ),
                 ),
                 Container(
@@ -235,6 +202,59 @@ class PaidInvoicesView extends StatelessWidget {
           },
         ),
       ),
+    );
+  }
+}
+
+/// The paid invoices list, or "No Paid Invoices": the body of [PaidView] and
+/// of Open's Paid tab.
+class PaidInvoicesBody extends StatelessWidget {
+  const PaidInvoicesBody({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final invoicesController = Get.find<InvoicesController>();
+
+    return Obx(
+      () {
+        // Sorted on every read: once per build.
+        final paidInvoices = invoicesController.paidInvoices;
+
+        return paidInvoices.isEmpty
+            ? Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    'No Paid Invoices',
+                    style:
+                        TextStyle(color: VardhmanColors.darkGrey),
+                  ),
+                  SizedBox(
+                    height: 16,
+                  ),
+                ],
+              )
+            : Column(
+                children: [
+                  Expanded(
+                    child: MinWidthScroll(
+                      minWidth: PaidInvoicesList.minWidth,
+                      // Rows are built a window at a time as they
+                      // scroll into view.
+                      child: PagedScroll(
+                        itemCount: paidInvoices.length,
+                        builder: (context, shownCount) =>
+                            PaidInvoicesList(
+                          invoicesDetails: paidInvoices
+                              .take(shownCount)
+                              .toList(),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+      },
     );
   }
 }

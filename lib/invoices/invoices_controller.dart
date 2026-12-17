@@ -45,10 +45,26 @@ class InvoicesController extends GetxController
     text: '0',
   );
 
-  late final tabController = TabController(
-    length: 3,
+  /// Open's tabs: Overdue, Due, Payment Processing, Paid.
+  late final TabController tabController = TabController(
+    length: 4,
     vsync: this,
-  );
+  )..addListener(() {
+      // Only once a tab change has finished: Open's layout follows this, and
+      // changing it mid-slide cut the slide short on a tab in between.
+      if (!tabController.indexIsChanging) {
+        rxTabIndex.value = tabController.index;
+      }
+    });
+
+  static const paidTabIndex = 3;
+
+  /// [tabController]'s index once a change has finished, for widgets that
+  /// rebuild on it.
+  final rxTabIndex = 0.obs;
+
+  /// Paid rows open nothing, so Open shows them without the review pane.
+  bool get isPaidTab => rxTabIndex.value == paidTabIndex;
 
   DateTime? previousFromDate;
 

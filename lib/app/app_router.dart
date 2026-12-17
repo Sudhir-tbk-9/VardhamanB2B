@@ -6,10 +6,11 @@ import 'package:go_router/go_router.dart';
 import 'package:vardhman_b2b/common/thread_loader.dart';
 import 'package:vardhman_b2b/home/home_controller.dart';
 import 'package:vardhman_b2b/home/home_scaffold.dart';
+import 'package:vardhman_b2b/invoices/invoices_controller.dart';
 import 'package:vardhman_b2b/login/login_controller.dart';
 import 'package:vardhman_b2b/login/login_view.dart';
 
-/// URL of each home tab, in nav rail order: 0–3 orders, 4–5 payments (see
+/// URL of each home tab, in nav rail order: 0–3 orders, 4 invoices (see
 /// NavRail). main() switches Flutter web to path URLs, so these show as
 /// `…/vytldev/open` and the server has to answer every such path with the
 /// app's index.html. The gateway still returns to the bare app URL.
@@ -19,8 +20,10 @@ const homeTabPaths = <String>[
   '/dtm',
   '/bulk',
   '/open',
-  '/paid',
 ];
+
+/// The old Paid page, now the Paid tab of `/open`.
+const _paidPath = '/paid';
 
 const _loginPath = '/login';
 
@@ -93,6 +96,16 @@ String? _redirect(BuildContext context, GoRouterState state) {
     return _loginPath;
   }
 
+  // A saved link to the old Paid page opens Invoices on its Paid tab.
+  if (path == _paidPath) {
+    if (Get.isRegistered<InvoicesController>()) {
+      Get.find<InvoicesController>().tabController.index =
+          InvoicesController.paidTabIndex;
+    }
+
+    return homeTabPaths[4];
+  }
+
   if (homeTabIndexOf(path) != null) {
     _tabAfterLogin = null;
 
@@ -115,7 +128,10 @@ String? _redirect(BuildContext context, GoRouterState state) {
       ? Get.find<HomeController>().rxNavRailIndex.value
       : 0;
 
-  return homeTabPaths[navRailIndex];
+  // A payment return saved before Paid moved can still say 5 (Paid).
+  return navRailIndex < homeTabPaths.length
+      ? homeTabPaths[navRailIndex]
+      : homeTabPaths[4];
 }
 
 /// The login flow on `/login`, switched by [LoginController.rxLoginState]

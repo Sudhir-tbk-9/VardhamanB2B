@@ -7,7 +7,7 @@ import 'package:vardhman_b2b/app/theme_variants.dart';
 import 'package:vardhman_b2b/constants.dart';
 import 'package:vardhman_b2b/stock/stock_check_dialog.dart';
 
-/// The side menu: the logo, then Orders, Invoices and Stock cards.
+/// The side menu: the logo, then Orders, Outstanding and Stock cards.
 ///
 /// Never scrolls: laid out at its full size, it is scaled down as a whole
 /// when the window is shorter than that, so every entry stays in view.
@@ -80,19 +80,16 @@ class NavRail extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 24),
+          // Paid invoices are a tab in Invoices (Open), not an entry here.
           _RailSection(
-            title: 'INVOICES',
-            height: 190,
+            title: 'OUTSTANDING',
+            height: 125,
             selectedIndex: paymentsNavSelectedIndex,
             onSelected: (index) => _select(context, index + 4),
             destinations: const [
               NavigationRailDestination(
                 icon: Icon(Icons.currency_rupee_rounded),
-                label: Text('Open'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.menu_book_sharp),
-                label: Text('Paid'),
+                label: Text('Invoices'),
               ),
             ],
           ),
@@ -117,7 +114,16 @@ class NavRail extends StatelessWidget {
                 // browser's font runs wider.
                 label: FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: Text('Stock Check', maxLines: 1, softWrap: false),
+                  child: Text(
+                    'Stock Check',
+                    maxLines: 1,
+                    softWrap: false,
+                    // Same size as the other entries' labels.
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -193,10 +199,28 @@ class _RailSection extends StatelessWidget {
       ),
       child: Column(
         children: <Widget>[
-          Text(title),
+          // One line always ("OUTSTANDING" is the longest): shrinks rather
+          // than wrap, which would push the entries past the card's bottom.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              title,
+              maxLines: 1,
+              softWrap: false,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ),
           Divider(
             height: 8,
             thickness: 0.2,
+            // As wide in every card, also in one with narrower sides
+            // (Stock).
+            indent: 12 - horizontalPadding,
+            endIndent: 12 - horizontalPadding,
             color: VardhmanColors.darkGrey,
           ),
           Flexible(
@@ -213,12 +237,12 @@ class _RailSection extends StatelessWidget {
               ),
               selectedLabelTextStyle: TextStyle(
                 color: VardhmanColors.red,
-                fontSize: 13,
+                fontSize: 12,
                 fontWeight: FontWeight.w500,
               ),
               unselectedLabelTextStyle: TextStyle(
                 color: VardhmanColors.darkGrey,
-                fontSize: 13,
+                fontSize: 12,
                 fontWeight: FontWeight.w500,
               ),
               unselectedIconTheme: IconThemeData(
