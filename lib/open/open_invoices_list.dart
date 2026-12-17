@@ -1,17 +1,11 @@
-import 'dart:developer';
-
-import 'package:file_saver/file_saver.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:toastification/toastification.dart';
-import 'package:vardhman_b2b/api/api.dart';
 import 'package:vardhman_b2b/api/invoice_info.dart';
 import 'package:vardhman_b2b/common/rupee_text.dart';
-import 'package:vardhman_b2b/common/secondary_button.dart';
 import 'package:vardhman_b2b/constants.dart';
+import 'package:vardhman_b2b/invoices/invoice_pdf_button.dart';
 import 'package:vardhman_b2b/invoices/invoices_controller.dart';
 
 class OpenInvoicesList extends StatelessWidget {
@@ -42,7 +36,9 @@ class OpenInvoicesList extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final tableWidth = constraints.maxWidth - 50;
+        // Checkbox and PDF columns are fixed; the rest share what is left.
+        final tableWidth =
+            constraints.maxWidth - 50 - InvoicePdfButton.columnWidth;
 
         // Saved invoices on screen: shown, but not selectable until the
         // latest are loaded (amounts may have changed).
@@ -87,6 +83,12 @@ class OpenInvoicesList extends StatelessWidget {
                           ),
                         ),
                       ),
+              ),
+            ),
+            const DataColumn(
+              label: SizedBox(
+                width: InvoicePdfButton.columnWidth,
+                child: Text('PDF', textAlign: TextAlign.center),
               ),
             ),
             DataColumn(
@@ -191,51 +193,14 @@ class OpenInvoicesList extends StatelessWidget {
                                 ),
                               ),
                             ),
-                      /*child: SecondaryButton(
-                        text: '',
-                        iconData: FontAwesomeIcons.filePdf.data,
-                        onPressed: () async {
-                          if (kIsWeb) {
-                            final fileBytes = await Api.downloadInvoiceWeb(
-                              invoiceNumber: invoiceInfo.invoiceNumber,
-                              invoiceType: invoiceInfo.docType,
-                            );
-
-                            if (fileBytes != null) {
-                              FileSaver.instance.saveFile(
-                                name:
-                                    '${invoiceInfo.invoiceNumber}_${invoiceInfo.docType}.pdf',
-                                bytes: Uint8List.fromList(fileBytes),
-                              );
-                            } else {
-                              toastification.show(
-                                autoCloseDuration: Duration(seconds: 3),
-                                primaryColor: VardhmanColors.red,
-                                title: Text(
-                                  'Invoice not found',
-                                ),
-                              );
-                            }
-                          } else {
-                            final file = await Api.downloadInvoice(
-                              invoiceNumber: invoiceInfo.invoiceNumber,
-                              invoiceType: invoiceInfo.docType,
-                            );
-
-                            if (file != null) {
-                              log('Invoice downloaded: $file');
-                            } else {
-                              toastification.show(
-                                autoCloseDuration: Duration(seconds: 3),
-                                primaryColor: VardhmanColors.red,
-                                title: Text(
-                                  'Invoice not found',
-                                ),
-                              );
-                            }
-                          }
-                        },
-                      ),*/
+                    ),
+                  ),
+                  DataCell(
+                    SizedBox(
+                      width: InvoicePdfButton.columnWidth,
+                      child: Center(
+                        child: InvoicePdfButton(invoiceInfo: invoiceInfo),
+                      ),
                     ),
                   ),
                   DataCell(

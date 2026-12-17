@@ -1,15 +1,10 @@
-import 'dart:developer';
-
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:intl/intl.dart';
-import 'package:toastification/toastification.dart';
-import 'package:vardhman_b2b/api/api.dart';
 import 'package:vardhman_b2b/api/invoice_info.dart';
 import 'package:vardhman_b2b/common/rupee_text.dart';
-import 'package:vardhman_b2b/common/secondary_button.dart';
 import 'package:vardhman_b2b/constants.dart';
+import 'package:vardhman_b2b/invoices/invoice_pdf_button.dart';
 import 'package:vardhman_b2b/invoices/invoices_controller.dart';
 
 class PaidInvoicesList extends StatelessWidget {
@@ -33,6 +28,10 @@ class PaidInvoicesList extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        // The PDF column is fixed; the rest share what is left.
+        final tableWidth =
+            constraints.maxWidth - InvoicePdfButton.columnWidth;
+
         return DataTable(
           showCheckboxColumn: false,
           headingRowHeight: showHeader ? 40 : 0,
@@ -52,15 +51,15 @@ class PaidInvoicesList extends StatelessWidget {
             color: Colors.white,
           ),
           columns: [
-            // DataColumn(
-            //   label: SizedBox(
-            //     width: constraints.maxWidth * .06,
-            //     child: const Text(' Download '),
-            //   ),
-            // ),
+            const DataColumn(
+              label: SizedBox(
+                width: InvoicePdfButton.columnWidth,
+                child: Text('PDF', textAlign: TextAlign.center),
+              ),
+            ),
             DataColumn(
               label: SizedBox(
-                width: constraints.maxWidth * .14,
+                width: tableWidth * .14,
                 child: const Text(
                   'Invoice No.',
                   textAlign: TextAlign.center,
@@ -70,7 +69,7 @@ class PaidInvoicesList extends StatelessWidget {
             DataColumn(
               label: Container(
                 padding: const EdgeInsets.only(right: 4),
-                width: constraints.maxWidth * .14,
+                width: tableWidth * .14,
                 child: const Text(
                   'Invoice Date',
                   textAlign: TextAlign.center,
@@ -80,7 +79,7 @@ class PaidInvoicesList extends StatelessWidget {
             DataColumn(
               label: Container(
                 padding: const EdgeInsets.only(right: 4),
-                width: constraints.maxWidth * .14,
+                width: tableWidth * .14,
                 child: const Text(
                   'Receipt No.',
                   textAlign: TextAlign.center,
@@ -90,7 +89,7 @@ class PaidInvoicesList extends StatelessWidget {
             DataColumn(
               label: Container(
                 padding: const EdgeInsets.only(right: 4),
-                width: constraints.maxWidth * .14,
+                width: tableWidth * .14,
                 child: const Text(
                   'Receipt Date',
                   textAlign: TextAlign.center,
@@ -100,7 +99,7 @@ class PaidInvoicesList extends StatelessWidget {
             DataColumn(
               label: Container(
                 padding: const EdgeInsets.only(right: 4),
-                width: constraints.maxWidth * .14,
+                width: tableWidth * .14,
                 child: const Text(
                   'Sales Order No.',
                   textAlign: TextAlign.center,
@@ -110,7 +109,7 @@ class PaidInvoicesList extends StatelessWidget {
             DataColumn(
               label: Container(
                 padding: const EdgeInsets.only(right: 4),
-                width: constraints.maxWidth * .14,
+                width: tableWidth * .14,
                 child: const Text(
                   'PO No.',
                   textAlign: TextAlign.center,
@@ -119,7 +118,7 @@ class PaidInvoicesList extends StatelessWidget {
             ),
             DataColumn(
               label: Container(
-                width: constraints.maxWidth * .14,
+                width: tableWidth * .14,
                 padding: const EdgeInsets.only(right: 4),
                 child: const Text(
                   'Amount',
@@ -133,38 +132,17 @@ class PaidInvoicesList extends StatelessWidget {
               return DataRow(
                 color: const WidgetStatePropertyAll(Colors.white),
                 cells: [
-                 /* DataCell(
-                    Align(
-                      child: SizedBox(
-                        width: constraints.maxWidth * .04,
-                        child: Align(
-                          child: SecondaryButton(
-                            text: '',
-                            iconData: FontAwesomeIcons.filePdf.data,
-                            onPressed: () async {
-                              final file = await Api.downloadInvoice(
-                                invoiceNumber: invoiceInfo.invoiceNumber,
-                                invoiceType: invoiceInfo.docType,
-                              );
-
-                              if (file != null) {
-                                log('File downloaded!');
-                              } else {
-                                toastification.show(
-                                  autoCloseDuration: Duration(seconds: 3),
-                                  primaryColor: VardhmanColors.red,
-                                  title: Text('Invoice not found'),
-                                );
-                              }
-                            },
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),*/
                   DataCell(
                     SizedBox(
-                      width: constraints.maxWidth * .14,
+                      width: InvoicePdfButton.columnWidth,
+                      child: Center(
+                        child: InvoicePdfButton(invoiceInfo: invoiceInfo),
+                      ),
+                    ),
+                  ),
+                  DataCell(
+                    SizedBox(
+                      width: tableWidth * .14,
                       child: Text(
                         "${invoiceInfo.invoiceNumber} ${invoiceInfo.docType}",
                         textAlign: TextAlign.center,
@@ -178,7 +156,7 @@ class PaidInvoicesList extends StatelessWidget {
                   DataCell(
                     Container(
                       padding: const EdgeInsets.only(right: 4),
-                      width: constraints.maxWidth * .14,
+                      width: tableWidth * .14,
                       // color: Colors.deepOrange,
                       child: Text(
                         DateFormat('d MMM yyyy').format(invoiceInfo.date),
@@ -192,7 +170,7 @@ class PaidInvoicesList extends StatelessWidget {
                   DataCell(
                     Container(
                       padding: const EdgeInsets.only(right: 4),
-                      width: constraints.maxWidth * .14,
+                      width: tableWidth * .14,
                       // color: Colors.amber,
                       child: Text(
                         invoiceInfo.receiptNumber,
@@ -203,7 +181,7 @@ class PaidInvoicesList extends StatelessWidget {
                   DataCell(
                     Container(
                       padding: const EdgeInsets.only(right: 4),
-                      width: constraints.maxWidth * .14,
+                      width: tableWidth * .14,
                       // color: Colors.deepOrange,
                       child: Text(
                         DateFormat('d MMM yyyy')
@@ -217,7 +195,7 @@ class PaidInvoicesList extends StatelessWidget {
                   ),
                   DataCell(
                     Container(
-                      width: constraints.maxWidth * .14,
+                      width: tableWidth * .14,
                       padding: const EdgeInsets.only(right: 4),
                       child: Align(
                         alignment: Alignment.center,
@@ -230,7 +208,7 @@ class PaidInvoicesList extends StatelessWidget {
                   ),
                   DataCell(
                     Container(
-                      width: constraints.maxWidth * .14,
+                      width: tableWidth * .14,
                       padding: const EdgeInsets.only(right: 4),
                       child: Obx(
                         () => Text(
@@ -244,7 +222,7 @@ class PaidInvoicesList extends StatelessWidget {
                   ),
                   DataCell(
                     Container(
-                      width: constraints.maxWidth * .14,
+                      width: tableWidth * .14,
                       padding: const EdgeInsets.only(right: 4),
                       child: Align(
                         alignment: Alignment.center,

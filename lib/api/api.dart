@@ -31,6 +31,18 @@ import 'dart:developer';
 import 'package:vardhman_b2b/sample_data.dart';
 import 'package:vardhman_b2b/sampling/sampling_controller.dart';
 
+/// The invoice PDF server (8081) gave no answer: connection refused, timed
+/// out, or blocked by the browser (its certificate is self-signed and it
+/// sends no CORS headers). A server-side issue, not a missing invoice.
+class InvoiceServerUnreachable implements Exception {
+  InvoiceServerUnreachable([this.message]);
+
+  final String? message;
+
+  @override
+  String toString() => 'InvoiceServerUnreachable: $message';
+}
+
 class Api {
   static final _fileDio = Dio(
     BaseOptions(
@@ -3648,13 +3660,12 @@ class Api {
       if (localFile.existsSync()) {
         return localFile;
       }
-      print("https://b2b.amefird.in:8081/download/CAMSInvoicing/$fileName");
       final response = await _fileDio.get(
         '/download/CAMSInvoicing/$fileName',
         options: Options(responseType: ResponseType.bytes),
       );
-      print("${response.statusCode}  ${response.statusMessage}");
-      if (response.statusCode == 200) {
+      log('Invoice PDF $fileName: ${response.statusCode}');
+      if (response.statusCode == 200 && _isPdf(response.data)) {
         await localFile.writeAsBytes(
           response.data,
           flush: true,
@@ -3662,6 +3673,9 @@ class Api {
 
         return localFile;
       }
+    } on DioException catch (e) {
+      log('_downloadFile error - $e');
+      if (e.response == null) throw InvoiceServerUnreachable(e.message);
     } catch (e) {
       log('_downloadFile error - $e');
     }
@@ -3679,14 +3693,29 @@ class Api {
         options: Options(responseType: ResponseType.bytes),
       );
 
-      if (response.statusCode == 200) {
-        return response.data;
+      log('Invoice PDF $fileName: ${response.statusCode}');
+
+      if (response.statusCode == 200 && _isPdf(response.data)) {
+        return Uint8List.fromList(response.data);
       }
+    } on DioException catch (e) {
+      log('_downloadFile error - $e');
+      if (e.response == null) throw InvoiceServerUnreachable(e.message);
     } catch (e) {
       log('_downloadFile error - $e');
     }
 
     return null;
+  }
+
+  /// A PDF starts with "%PDF".
+  static bool _isPdf(Object? data) {
+    if (data is! List<int> || data.length < 4) return false;
+
+    return data[0] == 0x25 && // %
+        data[1] == 0x50 && // P
+        data[2] == 0x44 && // D
+        data[3] == 0x46; // F
   }
 
   static Future<Uint8List?> downloadInvoiceWeb({
