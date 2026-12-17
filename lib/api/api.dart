@@ -35,7 +35,13 @@ class Api {
   static final _fileDio = Dio(
     BaseOptions(
       // baseUrl: 'https://localhost:8081',
-      baseUrl: 'https://b2b.amefird.in:8081',
+      // Invoice PDFs through the main site (443): Apache proxies
+      // /invoice-pdf/ to /download/CAMSInvoicing/ of the FTP-HTTPS proxy on
+      // 8081, whose self-signed certificate and missing CORS headers
+      // browsers refuse (docs/INVOICE_PDF_PROXY.md). Not /download/: PD's
+      // web root has a real download/CAMSInvoicing folder.
+      // baseUrl: 'https://b2b.amefird.in:8081',
+      baseUrl: 'https://b2b.amefird.in',
       headers: {'Authorization': 'Basic dnl0bDpPQUlJSkRvaWpmQCM='},
       // sendTimeout: Duration(seconds: 60),
       // connectTimeout: Duration(seconds: 60),
@@ -3648,13 +3654,12 @@ class Api {
       if (localFile.existsSync()) {
         return localFile;
       }
-      print("https://b2b.amefird.in:8081/download/CAMSInvoicing/$fileName");
       final response = await _fileDio.get(
-        '/download/CAMSInvoicing/$fileName',
+        '/invoice-pdf/$fileName',
         options: Options(responseType: ResponseType.bytes),
       );
-      print("${response.statusCode}  ${response.statusMessage}");
-      if (response.statusCode == 200) {
+      log('Invoice PDF $fileName: ${response.statusCode}');
+      if (response.statusCode == 200 && _isPdf(response.data)) {
         await localFile.writeAsBytes(
           response.data,
           flush: true,
@@ -3675,18 +3680,32 @@ class Api {
   }) async {
     try {
       final response = await _fileDio.get(
-        '/download/CAMSInvoicing/$fileName',
+        '/invoice-pdf/$fileName',
         options: Options(responseType: ResponseType.bytes),
       );
 
-      if (response.statusCode == 200) {
-        return response.data;
+      log('Invoice PDF $fileName: ${response.statusCode}');
+
+      if (response.statusCode == 200 && _isPdf(response.data)) {
+        return Uint8List.fromList(response.data);
       }
     } catch (e) {
       log('_downloadFile error - $e');
     }
 
     return null;
+  }
+
+  /// A PDF starts with "%PDF". Anything else (the portal's own index.html,
+  /// served for an unknown path while the Apache proxy is not set up) is not
+  /// an invoice.
+  static bool _isPdf(Object? data) {
+    if (data is! List<int> || data.length < 4) return false;
+
+    return data[0] == 0x25 && // %
+        data[1] == 0x50 && // P
+        data[2] == 0x44 && // D
+        data[3] == 0x46; // F
   }
 
   static Future<Uint8List?> downloadInvoiceWeb({
