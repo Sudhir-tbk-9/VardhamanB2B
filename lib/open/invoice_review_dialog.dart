@@ -12,12 +12,12 @@ import 'package:vardhman_b2b/common/payment_log.dart';
 import 'package:vardhman_b2b/common/payment_return.dart';
 import 'package:vardhman_b2b/home/home_controller.dart';
 import 'package:vardhman_b2b/common/primary_button.dart';
-import 'package:vardhman_b2b/common/rupee_text.dart';
 import 'package:vardhman_b2b/constants.dart';
 import 'package:vardhman_b2b/invoices/invoices_controller.dart';
 import 'package:vardhman_b2b/user/user_controller.dart';
 import 'package:universal_html/html.dart' as html;
 import 'package:vardhman_b2b/common/adaptive_dialog.dart';
+import 'package:vardhman_b2b/common/breakpoints.dart';
 import 'package:vardhman_b2b/common/table_header.dart';
 
 class InvoiceReviewDialog extends StatelessWidget {
@@ -33,303 +33,365 @@ class InvoiceReviewDialog extends StatelessWidget {
       tag: 'userController',
     );
 
+    final theme = ThemeVariants.current;
+
     return AdaptiveDialog(
+      backgroundColor: Colors.white,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Obx(
-        () => Container(
-          constraints: const BoxConstraints(
-            maxWidth: 920,
-          ),
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
+        // As wide as the table needs, up to 920 (no blank space on the
+        // right); full width on a phone, where the dialog fills the screen.
+        () => IntrinsicWidth(
+          child: Container(
+          constraints: BoxConstraints(
+            minWidth: context.isCompact ? MediaQuery.sizeOf(context).width : 0,
+            maxWidth: context.isCompact ? double.infinity : 920,
           ),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              const Text('You are about to initiate a payment of '),
-              const SizedBox(
-                height: 8,
-              ),
-              RupeeText(
-                amount: invoicesController.selectedDiscountedAmount,
-              ),
-              const SizedBox(
-                height: 8,
-              ),
-              Text(
-                'for ${invoicesController.rxSelectedInvoiceInfos.length} '
-                'invoice${invoicesController.rxSelectedInvoiceInfos.length > 1 ? 's' : ''}:',
-              ),
-              const SizedBox(
-                height: 4,
-              ),
-              _PaymentSummaryTable(
-                invoiceInfos: invoicesController.rxSelectedInvoiceInfos,
-                poNumberOf: invoicesController.poNumberOf,
-              ),
-              const SizedBox(
-                height: 8,
-              ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: PrimaryButton(
-                  iconData: Icons.done_outlined,
-                  text: 'Proceed',
-                  onPressed: () async {
-                    toastification.show(
-                      autoCloseDuration: Duration(seconds: 3),
-                      primaryColor: VardhmanColors.green,
-                      title: Text(
-                        'Redirecting you to the payment gateway.',
+              // Header in the active theme: its colour and background image,
+              // as the Stock Check header.
+              ThemeBackdrop(
+                variant: theme,
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 8, 16),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: theme.primaryFill(),
+                        ),
+                        child: const Icon(
+                          Icons.payments_rounded,
+                          color: Colors.white,
+                          size: 22,
+                        ),
                       ),
-                    );
-                    Future.delayed(Duration(seconds: 3));
-                    final batchNumber = await Api.fetchPaymentBatchNumber();
-
-                    if (batchNumber != null) {
-                      final receiptNumber = 'P$batchNumber';
-
-                      final paymentEntryCreated =
-                          await Api.createInvoicePaymentEntry(
-                        paymentDetails: invoicesController
-                            .rxSelectedInvoiceInfos
-                            .map(
-                              (invoiceInfo) => {
-                                "Batch_Number": batchNumber,
-                                "Company": invoiceInfo.company,
-                                "Source_Mobile_Portal": "P",
-                                "Customer_Number": invoiceInfo.customerNumber,
-                                "Invoice_Number": invoiceInfo.invoiceNumber,
-                                "Invoice_Type": invoiceInfo.docType,
-                                "Invoice_Company": invoiceInfo.company,
-                                "Receipt_Number": receiptNumber,
-                                "Payment_Amount": invoiceInfo.status ==
-                                        InvoiceStatus.discounted
-                                    ? invoiceInfo.discountAmount
-                                        .toStringAsFixed(2)
-                                    : invoiceInfo.openAmount.toStringAsFixed(2),
-                                "Payment_Reference": "",
-                                "Payment_Remark": "",
-                                "Bank_Account": "",
-                                "Payment_Date": DateFormat('MM/dd/yyyy')
-                                    .format(DateTime.now()),
-                              },
-                            )
-                            .toList(),
-                      );
-
-                      if (paymentEntryCreated) {
-                        // Kept so the knock-off per invoice can be read back
-                        // from JDE when the user returns from the gateway.
-                        await invoicesController.recordPayment(
-                          batchNumber: batchNumber,
-                          receiptNumber: receiptNumber,
-                          invoiceInfos:
-                              invoicesController.rxSelectedInvoiceInfos,
-                        );
-
-                        final customerDetail =
-                            userController.rxCustomerDetail.value;
-
-                        if (customerDetail.canSendSMS) {
-                          Api.sendOrderEntrySMS(
-                            orderNumber: receiptNumber,
-                            mobileNumber: customerDetail.mobileNumber,
-                          );
-                        }
-
-                        if (invoicesController.selectedDiscountedAmount == 0) {
-                          await Api.updateInvoicePaymentRequest(
-                            batchNumber: batchNumber,
-                            receiptNumber: receiptNumber,
-                            company: userController
-                                .rxCustomerDetail.value.companyCode,
-                            customerNumber: userController
-                                .rxCustomerDetail.value.soldToNumber,
-                            sp: 'I',
-                            paymentReference: '',
-                            paymentRemark: '',
-                          );
-
-                          // No gateway step: knock-off can be read now.
-                          invoicesController.rxSelectedInvoiceInfos.clear();
-
-                          invoicesController.refreshInvoices();
-                        } else {
-                          await Api.updateInvoicePaymentRequest(
-                            batchNumber: batchNumber,
-                            receiptNumber: receiptNumber,
-                            company: userController
-                                .rxCustomerDetail.value.companyCode,
-                            customerNumber: userController
-                                .rxCustomerDetail.value.soldToNumber,
-                            sp: 'I',
-                            paymentReference: '',
-                            paymentRemark: '',
-                          );
-                          // for PD (old ipay2corp gateway)
-                          // final plainText =
-                          //     'txn-id=$receiptNumber|txn-datetime=${DateFormat('dd/MM/yyyy HH:mm:ss').format(DateTime.now())}|txn-amount=${invoicesController.selectedDiscountedAmount.toStringAsFixed(2)}|txn-for=payment|wallet-payment-mode=2|return-url=https://b2b.amefird.in|cancel-url=https://b2b.amefird.in|';
-
-                          // for PY
-                          // final plainText = {
-                          //   "txn-id": receiptNumber,
-                          //   "txn-session-id": receiptNumber,
-                          //   "user-code": "",
-                          //   "clientCode": "WT-2519",
-                          //   "txn-amount": "99.00",
-                          //   "txn-datetime": DateFormat('dd/MM/yyyy HH:mm:ss')
-                          //       .format(DateTime.now()),
-                          //   "txn-for": "payment",
-                          //   "payment-mode": "1",
-                          //   "challan-expiry-date": "",
-                          //   // Back to wherever this app is served from
-                          //   // (localhost:<port> locally, b2b.amefird.in when
-                          //   // deployed).
-                          //   "return-url": "https://b2b.amefird.in/vytldev/",
-                          //   "cancel-url": "https://b2b.amefird.in/vytldev/",
-
-                          //   "email-id": "",
-                          // };
-
-                          final plainText = {
-                            "txn-id": receiptNumber,
-                            "txn-session-id": receiptNumber,
-                            "user-code": "",
-                            "clientCode": "WT-2519",
-                            "txn-amount": invoicesController
-                                .selectedDiscountedAmount
-                                .toStringAsFixed(2),
-                            "txn-datetime": DateFormat('dd/MM/yyyy HH:mm:ss')
-                                .format(DateTime.now()),
-                            "txn-for": "payment",
-                            "payment-mode": "1",
-                            "challan-expiry-date": "",
-
-                            // Back to wherever this app was opened from: the
-                            // dev proxy (localhost:8000, see
-                            // scripts/run_web_payment_test.ps1) locally,
-                            // b2b.amefird.in/vytldev/ when deployed.
-                            "return-url": appReturnUrl,
-                            "cancel-url": appCancelUrl,
-
-                            "email-id": "",
-                          };
-
-                          // 'txn-id=$receiptNumber|txn-datetime=${DateFormat('dd/MM/yyyy HH:mm:ss').format(DateTime.now())}|txn-amount=${invoicesController.selectedDiscountedAmount.toStringAsFixed(2)}|txn-for=payment|wallet-payment-mode=2|return-url=https://b2b.amefird.in/vytldev|cancel-url=https://b2b.amefird.in/vytldev|';
-                          // for GITHUB
-                          //final plainText =
-                          //    'txn-id=$receiptNumber|txn-datetime=${DateFormat('dd/MM/yyyy HH:mm:ss').format(DateTime.now())}|txn-amount=${invoicesController.selectedDiscountedAmount.toStringAsFixed(2)}|txn-for=payment|wallet-payment-mode=2|return-url=https://ausm-infotech.github.io/vardhman_b2b|cancel-url=https://ausm-infotech.github.io/vardhman_b2b|';
-
-                          final encryptedString =
-                              await Api.encryptInputString(plainText);
-
-                          log('Encrypted String: $encryptedString');
-
-                          if (encryptedString != null) {
-                            // for PD
-                            /*final paymentFormElement = html.document
-                                .createElement('form')
-                              ..setAttribute('id', 'paymentForm')
-                              ..setAttribute('method', "POST")
-                              ..setAttribute('action',
-                                  "https://generic.ipay2corp.icici.bank.in/gp2c-api/ws/payment") //https://generic.ipay2corp.icicibank.com/gp2c-api/ws/payment
-                              ..setAttribute('target', '_self');
-
-                            final walletClientCodeInput =
-                                html.document.createElement('input')
-                                  ..setAttribute('type', 'text')
-                                  ..setAttribute('name', 'walletClientCode')
-                                  ..setAttribute('value', 'WT-1573');*/
-                            // for PD
-
-                            // for PY
-                            final paymentFormElement =
-                                html.document.createElement('form')
-                                  ..setAttribute('id', 'paymentForm')
-                                  ..setAttribute('method', "POST")
-                                  ..setAttribute('action',
-                                      "https://digicxuat.icici.bank.in/finhub-collect/payment")
-                                  ..setAttribute('target', '_self');
-
-                            final walletClientCodeInput =
-                                html.document.createElement('input')
-                                  ..setAttribute('type', 'text')
-                                  ..setAttribute('name', 'clientCode')
-                                  ..setAttribute('value', 'WT-2519');
-                            // for PY
-
-                            paymentFormElement.append(walletClientCodeInput);
-
-                            final walletRequestMessageInput = html.document
-                                .createElement('input')
-                              ..setAttribute('type', 'text')
-                              // for PD: walletRequestMessage
-                              // for PY: collectRequestMessage
-                              ..setAttribute('name', 'collectRequestMessage')
-                              ..setAttribute(
-                                'value',
-                                encryptedString,
-                              );
-
-                            paymentFormElement
-                                .append(walletRequestMessageInput);
-
-                            final paymentForm =
-                                html.document.body?.append(paymentFormElement)
-                                    as html.FormElement;
-
-                            await savePaymentReturn(
-                              navRailIndex: Get.find<HomeController>()
-                                  .rxNavRailIndex
-                                  .value,
-                              receiptNumber: receiptNumber,
-                            );
-
-                            logPayment(
-                              'gateway_submit',
-                              receiptNumber: receiptNumber,
-                              data: paymentFormData(paymentFormElement),
-                            );
-
-                            paymentForm.submit();
-                          }
-                        }
-
-                        Get.back();
-
-                        Get.back();
-
-                        toastification.show(
-                          autoCloseDuration: Duration(seconds: 3),
-                          primaryColor: VardhmanColors.green,
-                          title: Text(
-                            'Navigating to Payment Gateway, payment confirmation will be sent via E-mail/SMS in some time. ',
-                          ),
-                        );
-
-                        return;
-                      }
-                    }
-
-                    toastification.show(
-                      autoCloseDuration: Duration(seconds: 3),
-                      primaryColor: VardhmanColors.red,
-                      title: Text(
-                        'Some error initiating payment, please try later.',
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            const Text(
+                              'You are about to initiate a payment of',
+                              style: TextStyle(
+                                color: Colors.white70,
+                                fontSize: 14,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '₹ ${invoicesController.selectedDiscountedAmount.toStringAsFixed(2)}',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 26,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'for ${invoicesController.rxSelectedInvoiceInfos.length} '
+                              'invoice${invoicesController.rxSelectedInvoiceInfos.length > 1 ? 's' : ''}:',
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    );
-                  },
+                      IconButton(
+                        tooltip: 'Close',
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.close, color: Colors.white),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-              const SizedBox(
-                height: 24,
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    _PaymentSummaryTable(
+                      invoiceInfos: invoicesController.rxSelectedInvoiceInfos,
+                      poNumberOf: invoicesController.poNumberOf,
+                    ),
+                    const SizedBox(
+                      height: 8,
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: PrimaryButton(
+                        iconData: Icons.done_outlined,
+                        text: 'Proceed',
+                        onPressed: () async {
+                          toastification.show(
+                            autoCloseDuration: Duration(seconds: 3),
+                            primaryColor: VardhmanColors.green,
+                            title: Text(
+                              'Redirecting you to the payment gateway.',
+                            ),
+                          );
+                          Future.delayed(Duration(seconds: 3));
+                          final batchNumber = await Api.fetchPaymentBatchNumber();
+
+                          if (batchNumber != null) {
+                            final receiptNumber = 'P$batchNumber';
+
+                            final paymentEntryCreated =
+                                await Api.createInvoicePaymentEntry(
+                              paymentDetails: invoicesController
+                                  .rxSelectedInvoiceInfos
+                                  .map(
+                                    (invoiceInfo) => {
+                                      "Batch_Number": batchNumber,
+                                      "Company": invoiceInfo.company,
+                                      "Source_Mobile_Portal": "P",
+                                      "Customer_Number": invoiceInfo.customerNumber,
+                                      "Invoice_Number": invoiceInfo.invoiceNumber,
+                                      "Invoice_Type": invoiceInfo.docType,
+                                      "Invoice_Company": invoiceInfo.company,
+                                      "Receipt_Number": receiptNumber,
+                                      "Payment_Amount": invoiceInfo.status ==
+                                              InvoiceStatus.discounted
+                                          ? invoiceInfo.discountAmount
+                                              .toStringAsFixed(2)
+                                          : invoiceInfo.openAmount.toStringAsFixed(2),
+                                      "Payment_Reference": "",
+                                      "Payment_Remark": "",
+                                      "Bank_Account": "",
+                                      "Payment_Date": DateFormat('MM/dd/yyyy')
+                                          .format(DateTime.now()),
+                                    },
+                                  )
+                                  .toList(),
+                            );
+
+                            if (paymentEntryCreated) {
+                              // Kept so the knock-off per invoice can be read back
+                              // from JDE when the user returns from the gateway.
+                              await invoicesController.recordPayment(
+                                batchNumber: batchNumber,
+                                receiptNumber: receiptNumber,
+                                invoiceInfos:
+                                    invoicesController.rxSelectedInvoiceInfos,
+                              );
+
+                              final customerDetail =
+                                  userController.rxCustomerDetail.value;
+
+                              if (customerDetail.canSendSMS) {
+                                Api.sendOrderEntrySMS(
+                                  orderNumber: receiptNumber,
+                                  mobileNumber: customerDetail.mobileNumber,
+                                );
+                              }
+
+                              if (invoicesController.selectedDiscountedAmount == 0) {
+                                await Api.updateInvoicePaymentRequest(
+                                  batchNumber: batchNumber,
+                                  receiptNumber: receiptNumber,
+                                  company: userController
+                                      .rxCustomerDetail.value.companyCode,
+                                  customerNumber: userController
+                                      .rxCustomerDetail.value.soldToNumber,
+                                  sp: 'I',
+                                  paymentReference: '',
+                                  paymentRemark: '',
+                                );
+
+                                // No gateway step: knock-off can be read now.
+                                invoicesController.rxSelectedInvoiceInfos.clear();
+
+                                invoicesController.refreshInvoices();
+                              } else {
+                                await Api.updateInvoicePaymentRequest(
+                                  batchNumber: batchNumber,
+                                  receiptNumber: receiptNumber,
+                                  company: userController
+                                      .rxCustomerDetail.value.companyCode,
+                                  customerNumber: userController
+                                      .rxCustomerDetail.value.soldToNumber,
+                                  sp: 'I',
+                                  paymentReference: '',
+                                  paymentRemark: '',
+                                );
+                                // for PD (old ipay2corp gateway)
+                                // final plainText =
+                                //     'txn-id=$receiptNumber|txn-datetime=${DateFormat('dd/MM/yyyy HH:mm:ss').format(DateTime.now())}|txn-amount=${invoicesController.selectedDiscountedAmount.toStringAsFixed(2)}|txn-for=payment|wallet-payment-mode=2|return-url=https://b2b.amefird.in|cancel-url=https://b2b.amefird.in|';
+
+                                // for PY
+                                // final plainText = {
+                                //   "txn-id": receiptNumber,
+                                //   "txn-session-id": receiptNumber,
+                                //   "user-code": "",
+                                //   "clientCode": "WT-2519",
+                                //   "txn-amount": "99.00",
+                                //   "txn-datetime": DateFormat('dd/MM/yyyy HH:mm:ss')
+                                //       .format(DateTime.now()),
+                                //   "txn-for": "payment",
+                                //   "payment-mode": "1",
+                                //   "challan-expiry-date": "",
+                                //   // Back to wherever this app is served from
+                                //   // (localhost:<port> locally, b2b.amefird.in when
+                                //   // deployed).
+                                //   "return-url": "https://b2b.amefird.in/vytldev/",
+                                //   "cancel-url": "https://b2b.amefird.in/vytldev/",
+
+                                //   "email-id": "",
+                                // };
+
+                                final plainText = {
+                                  "txn-id": receiptNumber,
+                                  "txn-session-id": receiptNumber,
+                                  "user-code": "",
+                                  "clientCode": "WT-2519",
+                                  "txn-amount": invoicesController
+                                      .selectedDiscountedAmount
+                                      .toStringAsFixed(2),
+                                  "txn-datetime": DateFormat('dd/MM/yyyy HH:mm:ss')
+                                      .format(DateTime.now()),
+                                  "txn-for": "payment",
+                                  "payment-mode": "1",
+                                  "challan-expiry-date": "",
+
+                                  // Back to wherever this app was opened from: the
+                                  // dev proxy (localhost:8000, see
+                                  // scripts/run_web_payment_test.ps1) locally,
+                                  // b2b.amefird.in/vytldev/ when deployed.
+                                  "return-url": appReturnUrl,
+                                  "cancel-url": appCancelUrl,
+
+                                  "email-id": "",
+                                };
+
+                                // 'txn-id=$receiptNumber|txn-datetime=${DateFormat('dd/MM/yyyy HH:mm:ss').format(DateTime.now())}|txn-amount=${invoicesController.selectedDiscountedAmount.toStringAsFixed(2)}|txn-for=payment|wallet-payment-mode=2|return-url=https://b2b.amefird.in/vytldev|cancel-url=https://b2b.amefird.in/vytldev|';
+                                // for GITHUB
+                                //final plainText =
+                                //    'txn-id=$receiptNumber|txn-datetime=${DateFormat('dd/MM/yyyy HH:mm:ss').format(DateTime.now())}|txn-amount=${invoicesController.selectedDiscountedAmount.toStringAsFixed(2)}|txn-for=payment|wallet-payment-mode=2|return-url=https://ausm-infotech.github.io/vardhman_b2b|cancel-url=https://ausm-infotech.github.io/vardhman_b2b|';
+
+                                final encryptedString =
+                                    await Api.encryptInputString(plainText);
+
+                                log('Encrypted String: $encryptedString');
+
+                                if (encryptedString != null) {
+                                  // for PD
+                                  /*final paymentFormElement = html.document
+                                      .createElement('form')
+                                    ..setAttribute('id', 'paymentForm')
+                                    ..setAttribute('method', "POST")
+                                    ..setAttribute('action',
+                                        "https://generic.ipay2corp.icici.bank.in/gp2c-api/ws/payment") //https://generic.ipay2corp.icicibank.com/gp2c-api/ws/payment
+                                    ..setAttribute('target', '_self');
+
+                                  final walletClientCodeInput =
+                                      html.document.createElement('input')
+                                        ..setAttribute('type', 'text')
+                                        ..setAttribute('name', 'walletClientCode')
+                                        ..setAttribute('value', 'WT-1573');*/
+                                  // for PD
+
+                                  // for PY
+                                  final paymentFormElement =
+                                      html.document.createElement('form')
+                                        ..setAttribute('id', 'paymentForm')
+                                        ..setAttribute('method', "POST")
+                                        ..setAttribute('action',
+                                            "https://digicxuat.icici.bank.in/finhub-collect/payment")
+                                        ..setAttribute('target', '_self');
+
+                                  final walletClientCodeInput =
+                                      html.document.createElement('input')
+                                        ..setAttribute('type', 'text')
+                                        ..setAttribute('name', 'clientCode')
+                                        ..setAttribute('value', 'WT-2519');
+                                  // for PY
+
+                                  paymentFormElement.append(walletClientCodeInput);
+
+                                  final walletRequestMessageInput = html.document
+                                      .createElement('input')
+                                    ..setAttribute('type', 'text')
+                                    // for PD: walletRequestMessage
+                                    // for PY: collectRequestMessage
+                                    ..setAttribute('name', 'collectRequestMessage')
+                                    ..setAttribute(
+                                      'value',
+                                      encryptedString,
+                                    );
+
+                                  paymentFormElement
+                                      .append(walletRequestMessageInput);
+
+                                  final paymentForm =
+                                      html.document.body?.append(paymentFormElement)
+                                          as html.FormElement;
+
+                                  await savePaymentReturn(
+                                    navRailIndex: Get.find<HomeController>()
+                                        .rxNavRailIndex
+                                        .value,
+                                    receiptNumber: receiptNumber,
+                                  );
+
+                                  logPayment(
+                                    'gateway_submit',
+                                    receiptNumber: receiptNumber,
+                                    data: paymentFormData(paymentFormElement),
+                                  );
+
+                                  paymentForm.submit();
+                                }
+                              }
+
+                              Get.back();
+
+                              Get.back();
+
+                              toastification.show(
+                                autoCloseDuration: Duration(seconds: 3),
+                                primaryColor: VardhmanColors.green,
+                                title: Text(
+                                  'Navigating to Payment Gateway, payment confirmation will be sent via E-mail/SMS in some time. ',
+                                ),
+                              );
+
+                              return;
+                            }
+                          }
+
+                          toastification.show(
+                            autoCloseDuration: Duration(seconds: 3),
+                            primaryColor: VardhmanColors.red,
+                            title: Text(
+                              'Some error initiating payment, please try later.',
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(
+                      height: 24,
+                    ),
+                    const Text(
+                        'Payment confirmation will be sent via E-mail/SMS in some time.'),
+                  ],
+                ),
               ),
-              const Text(
-                  'Payment confirmation will be sent via E-mail/SMS in some time.'),
             ],
+          ),
           ),
         ),
       ),
@@ -438,7 +500,6 @@ class _PaymentSummaryTable extends StatelessWidget {
                 column('Due Date'),
                 column('Status'),
                 column('Open Amount (₹)', numeric: true),
-                column('Discount (₹)', numeric: true),
                 column('Amount to Pay (₹)', numeric: true),
               ],
               rows: [
@@ -447,8 +508,6 @@ class _PaymentSummaryTable extends StatelessWidget {
                     final (index, invoiceInfo) = entry;
 
                     final toPay = amountToPay(invoiceInfo);
-
-                    final discount = invoiceInfo.openAmount - toPay;
 
                     DataCell cell(String text) =>
                         DataCell(Text(text, style: cellStyle));
@@ -478,8 +537,6 @@ class _PaymentSummaryTable extends StatelessWidget {
                           ),
                         ),
                         cell(amountFormat.format(invoiceInfo.openAmount)),
-                        cell(
-                            discount > 0 ? amountFormat.format(discount) : '-'),
                         cell(amountFormat.format(toPay)),
                       ],
                     );
@@ -498,14 +555,6 @@ class _PaymentSummaryTable extends StatelessWidget {
                     const DataCell(Text('')),
                     DataCell(Text(amountFormat.format(totalOpen),
                         style: totalStyle)),
-                    DataCell(
-                      Text(
-                        totalOpen - totalToPay > 0
-                            ? amountFormat.format(totalOpen - totalToPay)
-                            : '-',
-                        style: totalStyle,
-                      ),
-                    ),
                     DataCell(
                       Text(
                         amountFormat.format(totalToPay),
