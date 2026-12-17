@@ -66,11 +66,37 @@ class InvoicesController extends GetxController
   /// Paid rows open nothing, so Open shows them without the review pane.
   bool get isPaidTab => rxTabIndex.value == paidTabIndex;
 
+  /// Counts [showOverdueTab] calls, so Open can leave the review pane (on a
+  /// phone) each time.
+  final rxOverdueTabRequests = 0.obs;
+
+  /// Opens the Overdue tab, e.g. from "Clear Overdues" on Pay.
+  void showOverdueTab() {
+    tabController.animateTo(0);
+
+    rxOverdueTabRequests.value++;
+  }
+
   DateTime? previousFromDate;
 
   InvoicesController() {
+    // A payment is from one tab only: moving to another tab (e.g. Due to
+    // Overdue) drops the lines picked on the previous one.
+    ever(rxTabIndex, (_) => rxSelectedInvoiceInfos.clear());
+
     init();
   }
+
+  /// Whether [invoiceInfo] is listed on Open's tab [tabIndex].
+  static bool isOnTab(InvoiceInfo invoiceInfo, int tabIndex) =>
+      switch (tabIndex) {
+        0 => invoiceInfo.status == InvoiceStatus.overdue,
+        1 => invoiceInfo.status == InvoiceStatus.notDue ||
+            invoiceInfo.status == InvoiceStatus.discounted ||
+            invoiceInfo.status == InvoiceStatus.onHold,
+        2 => invoiceInfo.status == InvoiceStatus.processing,
+        _ => false,
+      };
 
   Future<void> init() async {
     _userController.rxCustomerDetail.listenAndPump(
@@ -352,6 +378,9 @@ class InvoicesController extends GetxController
         .where(
           (invoiceInfo) =>
               _isPayable(invoiceInfo) &&
+              // Only the tab shown: lines of different tabs are not paid
+              // together.
+              isOnTab(invoiceInfo, rxTabIndex.value) &&
               poNumberOf(invoiceInfo).toLowerCase() == po &&
               !rxSelectedInvoiceInfos.contains(invoiceInfo),
         )

@@ -24,6 +24,28 @@ class _OpenViewState extends State<OpenView> {
   /// the two-pane layout and full width.
   final _listKey = GlobalKey();
 
+  /// "Clear Overdues" on Pay: back to the list (phone), on its Overdue tab.
+  late final Worker _overdueTabWorker;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _overdueTabWorker = ever(
+      Get.find<InvoicesController>().rxOverdueTabRequests,
+      (_) {
+        if (mounted) setState(() => _showReview = false);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _overdueTabWorker.dispose();
+
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final invoicesController = Get.find<InvoicesController>();

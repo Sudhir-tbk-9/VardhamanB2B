@@ -10,6 +10,7 @@ import 'package:vardhman_b2b/constants.dart';
 import 'package:vardhman_b2b/invoices/invoices_controller.dart';
 import 'package:vardhman_b2b/open/invoice_review_dialog.dart';
 import 'package:vardhman_b2b/open/open_invoices_list.dart';
+import 'package:vardhman_b2b/open/overdue_prompt_dialog.dart';
 import 'package:vardhman_b2b/open/payment_knock_off_view.dart';
 // Payment log button hidden (see leading below).
 // import 'package:vardhman_b2b/open/payment_log_dialog.dart';
@@ -80,6 +81,9 @@ class InvoiceReviewView extends StatelessWidget {
                                 .contains(invoiceInfo),
                           );
 
+                          // Due invoices with overdue ones left out: paying
+                          // the overdue first is recommended, no longer
+                          // required. The user picks.
                           if (!hasSelectedAllOverdue &&
                               invoicesController.rxSelectedInvoiceInfos.any(
                                   (invoiceInfo) =>
@@ -87,16 +91,35 @@ class InvoiceReviewView extends StatelessWidget {
                                           InvoiceStatus.notDue ||
                                       invoiceInfo.status ==
                                           InvoiceStatus.discounted)) {
-                            toastification.show(
-                              autoCloseDuration: Duration(seconds: 3),
-                              primaryColor: VardhmanColors.red,
-                              title: Text(
-                                'Please select all overdue invoices to proceed.',
+                            final leftOut = invoicesController.overdueInvoices
+                                .where(
+                                  (invoiceInfo) => !invoicesController
+                                      .rxSelectedInvoiceInfos
+                                      .contains(invoiceInfo),
+                                )
+                                .toList();
+
+                            final choice = await Get.dialog<OverdueChoice>(
+                              OverduePromptDialog(
+                                overdueCount: leftOut.length,
+                                overdueAmount: leftOut.fold<double>(
+                                  0,
+                                  (sum, invoiceInfo) =>
+                                      sum + invoiceInfo.openAmount,
+                                ),
                               ),
                             );
 
-                            return;
-                          } else if (!hasSelectedAllNotDue &&
+                            if (choice == OverdueChoice.clearOverdue) {
+                              invoicesController.showOverdueTab();
+                            }
+
+                            if (choice != OverdueChoice.payDueOnly) {
+                              return;
+                            }
+                          }
+
+                          if (!hasSelectedAllNotDue &&
                               invoicesController.rxSelectedInvoiceInfos.any(
                                 (invoiceInfo) =>
                                     invoiceInfo.status ==
