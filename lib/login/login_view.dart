@@ -434,92 +434,108 @@ class _LoginViewState extends State<LoginView> {
           );
 
           final footer = Container(
-            padding: EdgeInsets.all(16),
+            padding: EdgeInsets.symmetric(
+              horizontal: isCompact ? 16 : 32,
+              vertical: 18,
+            ),
             color: Colors.black,
             child: DefaultTextStyle(
               style: TextStyle(
                 color: Colors.white,
               ),
+              // Wide: address | phone + email | credit, with even gaps and
+              // a thin divider between them. Phone: one under the other.
               child: Flex(
                 direction: isCompact ? Axis.vertical : Axis.horizontal,
                 mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 crossAxisAlignment: isCompact
                     ? CrossAxisAlignment.start
                     : CrossAxisAlignment.center,
-                spacing: isCompact ? 8 : 0,
+                spacing: isCompact ? 14 : 24,
                 children: <Widget>[
                   _FooterBlock(
-                    isTight: false,
+                    flex: 5,
                     isCompact: isCompact,
-                    child: Row(
-                      children: <Widget>[
-                        Icon(
-                          Icons.location_on,
-                          color: VardhmanColors.red,
-                        ),
-                        SizedBox(width: 8),
-                        Expanded(
-                          child: const Text(
-                            'Vardhman Yarns & Threads Ltd, Central Marketing Office, 1st Floor, Palm Court Sector 16, M.G.Road Gurugram - 122001',
-                          ),
-                        ),
-                      ],
+                    child: _FooterLine(
+                      icon: Icons.location_on,
+                      text: 'Vardhman Yarns & Threads Ltd, Central Marketing '
+                          'Office, 1st Floor, Palm Court Sector 16, M.G.Road '
+                          'Gurugram - 122001',
                     ),
                   ),
-                  if (!isCompact)
-                    Flexible(
-                      flex: 1,
-                      child: SizedBox(
-                        width: 20,
-                      ),
-                    ),
+                  if (!isCompact) const _FooterDivider(),
                   _FooterBlock(
-                    isTight: true,
+                    flex: 3,
                     isCompact: isCompact,
                     child: Column(
-                      mainAxisAlignment: MainAxisAlignment.end,
                       mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          children: <Widget>[
-                            Icon(
-                              Icons.phone,
-                              color: VardhmanColors.red,
-                            ),
-                            SizedBox(width: 8),
-                            // Flexible: wraps instead of overflowing on a
-                            // narrow window.
-                            const Flexible(
-                              child: Text(
-                                '+91 124-4981600 , +91 124-4981601',
-                              ),
-                            ),
-                          ],
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 8,
+                      children: const <Widget>[
+                        _FooterLine(
+                          icon: Icons.phone,
+                          text: '+91 124-4981600 , +91 124-4981601',
+                        ),
+                        _FooterLine(
+                          icon: Icons.email,
+                          text: 'info@vardhmanthreads.in',
                         ),
                       ],
                     ),
                   ),
+                  if (!isCompact) const _FooterDivider(),
                   _FooterBlock(
-                    isTight: false,
+                    flex: 3,
                     isCompact: isCompact,
-                    child: Row(
-                      // Phone: left, in line with the address and phone.
-                      mainAxisAlignment: isCompact
-                          ? MainAxisAlignment.start
-                          : MainAxisAlignment.center,
-                      children: <Widget>[
-                        Icon(
-                          Icons.email,
-                          color: VardhmanColors.red,
-                        ),
-                        SizedBox(width: 8),
-                        const Flexible(
-                          child: Text(
-                            'info@vardhmanthreads.in',
+                    // VYTL logo, then the credit; at the right end when side
+                    // by side.
+                    child: Align(
+                      alignment: isCompact
+                          ? Alignment.centerLeft
+                          : Alignment.centerRight,
+                      // As tall as its content: without it the Align took
+                      // the whole screen's height, and the black footer with
+                      // it.
+                      heightFactor: 1,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 12,
+                        children: <Widget>[
+                          ClipOval(
+                            child: Image.asset(
+                              'assets/vytl_icon_white.png',
+                              width: 40,
+                              height: 40,
+                              // The asset is 1528 px: decode a small copy.
+                              cacheWidth: 120,
+                            ),
                           ),
-                        ),
-                      ],
+                          Flexible(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: 4,
+                              children: const <Widget>[
+                                Text(
+                                  'Designed & Developed by VYTL IT Team',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  'Innovation · AI · Excellence',
+                                  style: TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 12,
+                                    letterSpacing: 0.6,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -579,12 +595,15 @@ class _LoginViewState extends State<LoginView> {
 /// where the blocks are stacked.
 class _FooterBlock extends StatelessWidget {
   const _FooterBlock({
-    required this.isTight,
+    required this.flex,
     required this.isCompact,
     required this.child,
   });
 
-  final bool isTight, isCompact;
+  /// Share of the footer's width when side by side.
+  final int flex;
+
+  final bool isCompact;
 
   final Widget child;
 
@@ -594,6 +613,38 @@ class _FooterBlock extends StatelessWidget {
       return child;
     }
 
-    return isTight ? Expanded(child: child) : Flexible(child: child);
+    return Expanded(flex: flex, child: child);
+  }
+}
+
+/// A red icon and its text, wrapping instead of overflowing.
+class _FooterLine extends StatelessWidget {
+  const _FooterLine({required this.icon, required this.text});
+
+  final IconData icon;
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Icon(icon, color: VardhmanColors.red, size: 20),
+        const SizedBox(width: 10),
+        Flexible(child: Text(text, style: const TextStyle(height: 1.4))),
+      ],
+    );
+  }
+}
+
+/// Thin line between footer blocks when side by side.
+class _FooterDivider extends StatelessWidget {
+  const _FooterDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(width: 1, height: 44, color: Colors.white24);
   }
 }
