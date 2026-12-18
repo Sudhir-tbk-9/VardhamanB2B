@@ -250,12 +250,18 @@ class OpenInvoicesList extends StatelessWidget {
                               DateFormat('d MMM yy')
                                   .format(invoiceInfo.discountDueDate),
                               textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color:
-                                    invoiceInfo.status == InvoiceStatus.overdue
-                                        ? VardhmanColors.red
-                                        : VardhmanColors.darkGrey,
-                              ),
+                              // Overdue: red in every theme (the theme's
+                              // error colour; VardhmanColors.red is its
+                              // primary, not always red).
+                              style: invoiceInfo.status ==
+                                      InvoiceStatus.overdue
+                                  ? TextStyle(
+                                      color: VardhmanColors.error,
+                                      fontWeight: FontWeight.bold,
+                                    )
+                                  : TextStyle(
+                                      color: VardhmanColors.darkGrey,
+                                    ),
                             ),
                     ),
                   ),
