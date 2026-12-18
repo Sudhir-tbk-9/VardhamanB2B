@@ -4,7 +4,6 @@ import 'package:intl/intl.dart';
 import 'package:vardhman_b2b/app/theme_variants.dart';
 import 'package:vardhman_b2b/common/adaptive_dialog.dart';
 import 'package:vardhman_b2b/common/primary_button.dart';
-import 'package:vardhman_b2b/common/secondary_button.dart';
 import 'package:vardhman_b2b/constants.dart';
 
 /// What the user chose in [OverduePromptDialog].
@@ -100,20 +99,18 @@ class OverduePromptDialog extends StatelessWidget {
                     height: 1.5,
                   ),
                   children: <InlineSpan>[
-                    const TextSpan(text: 'You have '),
                     TextSpan(
                       text: '$overdueCount overdue invoice$plural '
                           '(₹ $amount)',
                       style: TextStyle(
-                        color: VardhmanColors.red,
+                        color: VardhmanColors.error,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
-                    const TextSpan(
-                      text: ' not included in this payment.\n'
-                          'We recommend clearing overdue invoices first. '
-                          'You can still go ahead and pay only the selected '
-                          'due invoices.',
+                    TextSpan(
+                      text: ' ${overdueCount > 1 ? 'are' : 'is'} not in this '
+                          'payment. Clear them first, or pay only the '
+                          'selected due invoices.',
                     ),
                   ],
                 ),
@@ -126,18 +123,19 @@ class OverduePromptDialog extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 8,
                 children: <Widget>[
-                  SecondaryButton(
-                    iconData: Icons.skip_next_rounded,
-                    text: 'Skip & Pay Due Invoices',
-                    wait: false,
-                    onPressed: () async =>
-                        Get.back(result: OverdueChoice.payDueOnly),
-                  ),
                   PrimaryButton(
                     iconData: Icons.arrow_forward_rounded,
                     text: 'Clear Overdues',
                     onPressed: () async =>
                         Get.back(result: OverdueChoice.clearOverdue),
+                  ),
+                  // Its own colour (success), so the two read apart.
+                  PrimaryButton(
+                    iconData: Icons.skip_next_rounded,
+                    text: 'Skip & Pay Selected Invoices',
+                    fillColor: VardhmanColors.green,
+                    onPressed: () async =>
+                        Get.back(result: OverdueChoice.payDueOnly),
                   ),
                 ],
               ),

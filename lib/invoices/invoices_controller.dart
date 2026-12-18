@@ -80,23 +80,8 @@ class InvoicesController extends GetxController
   DateTime? previousFromDate;
 
   InvoicesController() {
-    // A payment is from one tab only: moving to another tab (e.g. Due to
-    // Overdue) drops the lines picked on the previous one.
-    ever(rxTabIndex, (_) => rxSelectedInvoiceInfos.clear());
-
     init();
   }
-
-  /// Whether [invoiceInfo] is listed on Open's tab [tabIndex].
-  static bool isOnTab(InvoiceInfo invoiceInfo, int tabIndex) =>
-      switch (tabIndex) {
-        0 => invoiceInfo.status == InvoiceStatus.overdue,
-        1 => invoiceInfo.status == InvoiceStatus.notDue ||
-            invoiceInfo.status == InvoiceStatus.discounted ||
-            invoiceInfo.status == InvoiceStatus.onHold,
-        2 => invoiceInfo.status == InvoiceStatus.processing,
-        _ => false,
-      };
 
   Future<void> init() async {
     _userController.rxCustomerDetail.listenAndPump(
@@ -378,9 +363,6 @@ class InvoicesController extends GetxController
         .where(
           (invoiceInfo) =>
               _isPayable(invoiceInfo) &&
-              // Only the tab shown: lines of different tabs are not paid
-              // together.
-              isOnTab(invoiceInfo, rxTabIndex.value) &&
               poNumberOf(invoiceInfo).toLowerCase() == po &&
               !rxSelectedInvoiceInfos.contains(invoiceInfo),
         )

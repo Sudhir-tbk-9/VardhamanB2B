@@ -15,6 +15,10 @@ class PrimaryButton extends StatefulWidget {
   /// was started elsewhere (e.g. Enter in a field).
   final bool isBusy;
 
+  /// Fill in place of the theme's primary gradient, e.g. to tell two
+  /// buttons side by side apart. Null: the theme's primary.
+  final Color? fillColor;
+
   const PrimaryButton({
     super.key,
     this.iconData,
@@ -22,6 +26,7 @@ class PrimaryButton extends StatefulWidget {
     required this.onPressed,
     this.wait = false,
     this.isBusy = false,
+    this.fillColor,
   });
 
   @override
@@ -35,11 +40,12 @@ class _PrimaryButtonState extends State<PrimaryButton> {
   Widget build(BuildContext context) {
     final isSpinning = isProcessing || widget.isBusy;
 
+    final fillColor = widget.fillColor;
+
     final Color color = widget.onPressed == null
         ? Colors.grey
-        : isSpinning
-            ? ThemeVariants.current.primary
-            : VardhmanColors.red;
+        : fillColor ??
+            (isSpinning ? ThemeVariants.current.primary : VardhmanColors.red);
 
     // While spinning: white, the thread loader and the text in the theme's
     // colour (a dark fill hid the loader).
@@ -87,7 +93,14 @@ class _PrimaryButtonState extends State<PrimaryButton> {
           color: isWhite ? Colors.white : color,
           // Enabled buttons are filled with the theme's primary gradient.
           gradient: widget.onPressed != null && !isSpinning
-              ? ThemeVariants.current.primaryFill()
+              ? fillColor == null
+                  ? ThemeVariants.current.primaryFill()
+                  : LinearGradient(
+                      colors: [
+                        fillColor,
+                        Color.lerp(fillColor, Colors.black, .18)!,
+                      ],
+                    )
               : null,
         ),
         child: Row(

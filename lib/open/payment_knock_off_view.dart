@@ -42,7 +42,7 @@ class _SelectByPoFieldState extends State<SelectByPoField> {
       title: Text(
         added > 0
             ? '$added invoice${added > 1 ? 's' : ''} of PO $poNumber selected'
-            : 'No payable invoice for PO $poNumber in this tab',
+            : 'No payable open invoice found for PO $poNumber',
       ),
     );
   }
