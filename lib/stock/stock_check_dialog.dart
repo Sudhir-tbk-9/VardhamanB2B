@@ -24,9 +24,9 @@ import 'package:vardhman_b2b/user/user_controller.dart';
 /// the MTS plant 1090152 for now.
 String get stockCheckBranchPlant {
   // for PD
-  // return Get.find<UserController>(tag: 'userController').branchPlant.trim();
+  return Get.find<UserController>(tag: 'userController').branchPlant.trim();
   // for PY
-  return '1090152';
+  // return '1090152';
 }
 
 /// Checks stock of one item at the user's branch. Article, Shade and UOM work
