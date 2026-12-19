@@ -433,6 +433,51 @@ class _LoginViewState extends State<LoginView> {
             ),
           );
 
+          // Below this width the branding gets its own line under the
+          // address and contacts: beside them it would leave them too
+          // little room (the email broke mid-word).
+          final isFooterTwoRows =
+              !isCompact && MediaQuery.sizeOf(context).width < 1200;
+
+          const address = _FooterLine(
+            icon: Icons.location_on,
+            text: 'Vardhman Yarns & Threads Ltd, Central Marketing '
+                'Office, 1st Floor, Palm Court Sector 16, M.G.Road '
+                'Gurugram - 122001',
+          );
+
+          const contacts = Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 8,
+            children: <Widget>[
+              _FooterLine(
+                icon: Icons.phone,
+                // No-break spaces: a narrow footer wraps after the comma,
+                // never inside a number.
+                text: '+91 124-4981600 , +91 124-4981601',
+              ),
+              _FooterLine(
+                icon: Icons.email,
+                text: 'info@vardhmanthreads.in',
+              ),
+            ],
+          );
+
+          // As wide as its content, scaled down rather than squeezed when
+          // there is not enough room.
+          final branding = ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: isCompact || isFooterTwoRows
+                  ? double.infinity
+                  : MediaQuery.sizeOf(context).width * 0.42,
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: _FooterBranding(isCompact: isCompact),
+            ),
+          );
+
           final footer = Container(
             padding: EdgeInsets.symmetric(
               horizontal: isCompact ? 16 : 32,
@@ -443,103 +488,36 @@ class _LoginViewState extends State<LoginView> {
               style: TextStyle(
                 color: Colors.white,
               ),
-              // Wide: address | phone + email | credit, with even gaps and
-              // a thin divider between them. Phone: one under the other.
-              child: Flex(
-                direction: isCompact ? Axis.vertical : Axis.horizontal,
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: isCompact
-                    ? CrossAxisAlignment.start
-                    : CrossAxisAlignment.center,
-                spacing: isCompact ? 14 : 24,
-                children: <Widget>[
-                  _FooterBlock(
-                    flex: 5,
-                    isCompact: isCompact,
-                    child: _FooterLine(
-                      icon: Icons.location_on,
-                      text: 'Vardhman Yarns & Threads Ltd, Central Marketing '
-                          'Office, 1st Floor, Palm Court Sector 16, M.G.Road '
-                          'Gurugram - 122001',
-                    ),
-                  ),
-                  if (!isCompact) const _FooterDivider(),
-                  _FooterBlock(
-                    flex: 3,
-                    isCompact: isCompact,
-                    child: Column(
+              child: isCompact
+                  // Phone: one under the other.
+                  ? Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 8,
-                      children: const <Widget>[
-                        _FooterLine(
-                          icon: Icons.phone,
-                          text: '+91 124-4981600 , +91 124-4981601',
+                      spacing: 14,
+                      children: <Widget>[address, contacts, branding],
+                    )
+                  // Address | phone + email | branding, with even gaps and a
+                  // thin divider between them; on a narrower window the
+                  // branding is centred on the line below.
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 14,
+                      children: <Widget>[
+                        Row(
+                          spacing: 24,
+                          children: <Widget>[
+                            const Expanded(flex: 5, child: address),
+                            const _FooterDivider(),
+                            const Expanded(flex: 3, child: contacts),
+                            if (!isFooterTwoRows) ...<Widget>[
+                              const _FooterDivider(),
+                              branding,
+                            ],
+                          ],
                         ),
-                        _FooterLine(
-                          icon: Icons.email,
-                          text: 'info@vardhmanthreads.in',
-                        ),
+                        if (isFooterTwoRows) branding,
                       ],
                     ),
-                  ),
-                  if (!isCompact) const _FooterDivider(),
-                  _FooterBlock(
-                    flex: 3,
-                    isCompact: isCompact,
-                    // VYTL logo, then the credit; at the right end when side
-                    // by side.
-                    child: Align(
-                      alignment: isCompact
-                          ? Alignment.centerLeft
-                          : Alignment.centerRight,
-                      // As tall as its content: without it the Align took
-                      // the whole screen's height, and the black footer with
-                      // it.
-                      heightFactor: 1,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        spacing: 12,
-                        children: <Widget>[
-                          ClipOval(
-                            child: Image.asset(
-                              'assets/vytl_icon_white.png',
-                              width: 40,
-                              height: 40,
-                              // The asset is 1528 px: decode a small copy.
-                              cacheWidth: 120,
-                            ),
-                          ),
-                          Flexible(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              spacing: 4,
-                              children: const <Widget>[
-                                Text(
-                                  'Designed & Developed by VYTL IT Team',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                Text(
-                                  'Innovation · AI · Excellence',
-                                  style: TextStyle(
-                                    color: Colors.white70,
-                                    fontSize: 12,
-                                    letterSpacing: 0.6,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
             ),
           );
 
@@ -590,33 +568,6 @@ class _LoginViewState extends State<LoginView> {
   }
 }
 
-/// One block of the login footer: a share of the row on a larger window
-/// ([Expanded] when [isTight], else [Flexible]), a plain child on a phone,
-/// where the blocks are stacked.
-class _FooterBlock extends StatelessWidget {
-  const _FooterBlock({
-    required this.flex,
-    required this.isCompact,
-    required this.child,
-  });
-
-  /// Share of the footer's width when side by side.
-  final int flex;
-
-  final bool isCompact;
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    if (isCompact) {
-      return child;
-    }
-
-    return Expanded(flex: flex, child: child);
-  }
-}
-
 /// A red icon and its text, wrapping instead of overflowing.
 class _FooterLine extends StatelessWidget {
   const _FooterLine({required this.icon, required this.text});
@@ -646,5 +597,111 @@ class _FooterDivider extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(width: 1, height: 44, color: Colors.white24);
+  }
+}
+
+/// The footer's last block, as in VYTL's design: logo | STITCH CONNECT over
+/// B2B PORTAL | version | Designed & Developed by VYTL IT Team over
+/// Innovation · AI · Excellence. On a phone the credit goes under the logo
+/// and name, without the second divider.
+class _FooterBranding extends StatelessWidget {
+  const _FooterBranding({required this.isCompact});
+
+  final bool isCompact;
+
+  static const _titleSize = 16.0;
+
+  static const _textSize = 12.0;
+
+  static const _secondLineStyle = TextStyle(
+    color: Color(0xFFD0D0D0),
+    fontSize: _textSize,
+    height: 1.2,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final brand = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        ClipOval(
+          child: Image.asset(
+            'assets/vytl_icon_white.png',
+            width: 34,
+            height: 34,
+            // The asset is 1528 px: decode a small copy.
+            cacheWidth: 102,
+          ),
+        ),
+        const SizedBox(width: 14),
+        const _BrandingDivider(),
+        const SizedBox(width: 14),
+        const Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 2,
+          children: <Widget>[
+            Text(
+              'STITCH CONNECT',
+              style: TextStyle(
+                fontSize: _titleSize,
+                fontWeight: FontWeight.w800,
+                height: 1,
+              ),
+            ),
+            Text('B2B PORTAL | v1.0.0', style: _secondLineStyle),
+          ],
+        ),
+      ],
+    );
+
+    // First line as tall as STITCH CONNECT's, so both blocks' lines sit on
+    // the same baselines across the divider.
+    const credit = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 2,
+      children: <Widget>[
+        Text(
+          'Designed & Developed by VYTL IT Team',
+          style: TextStyle(
+            fontSize: _textSize,
+            fontWeight: FontWeight.w600,
+            height: _titleSize / _textSize,
+          ),
+        ),
+        Text('Innovation · AI · Excellence', style: _secondLineStyle),
+      ],
+    );
+
+    if (isCompact) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 14,
+        children: <Widget>[brand, credit],
+      );
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        brand,
+        const SizedBox(width: 19),
+        const _BrandingDivider(),
+        const SizedBox(width: 14),
+        credit,
+      ],
+    );
+  }
+}
+
+/// The lighter line inside [_FooterBranding].
+class _BrandingDivider extends StatelessWidget {
+  const _BrandingDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(width: 1.5, height: 32, color: const Color(0xFFBEBEBE));
   }
 }
