@@ -601,7 +601,7 @@ class _FooterDivider extends StatelessWidget {
 }
 
 /// The footer's last block, as in VYTL's design: logo | STITCH CONNECT over
-/// B2B PORTAL | version | Designed & Developed by VYTL IT Team over
+/// B2B PORTAL | version | Managed & Maintained by VYTL IT Team over
 /// Innovation · AI · Excellence. On a phone the credit goes under the logo
 /// and name, without the second divider.
 class _FooterBranding extends StatelessWidget {
@@ -663,7 +663,7 @@ class _FooterBranding extends StatelessWidget {
       spacing: 2,
       children: <Widget>[
         Text(
-          'Designed & Developed by VYTL IT Team',
+          'Managed & Maintained by VYTL IT Team',
           style: TextStyle(
             fontSize: _textSize,
             fontWeight: FontWeight.w600,
