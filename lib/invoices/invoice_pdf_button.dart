@@ -11,7 +11,7 @@ import 'package:vardhman_b2b/invoices/invoice_pdf_dialog.dart';
 import 'package:vardhman_b2b/common/secondary_button.dart';
 import 'package:vardhman_b2b/constants.dart';
 
-/// The invoice's PDF (<invoiceNo>_<docType>.pdf, from the 8081 file server):
+/// The invoice's PDF (<invoiceNo>_<docType>.pdf, through /invoice-pdf/):
 /// on web shown in the portal (InvoicePdfDialog) with a Download button; in
 /// the app saved to its documents.
 /// "Invoice not found" when there is none, "Invoice server not reachable"

@@ -31,9 +31,9 @@ import 'dart:developer';
 import 'package:vardhman_b2b/sample_data.dart';
 import 'package:vardhman_b2b/sampling/sampling_controller.dart';
 
-/// The invoice PDF server (8081) gave no answer: connection refused, timed
-/// out, or blocked by the browser (its certificate is self-signed and it
-/// sends no CORS headers). A server-side issue, not a missing invoice.
+/// The invoice PDF server (/invoice-pdf/, proxied to 8081) gave no answer:
+/// connection refused, timed out, or blocked by the browser. A server-side
+/// issue, not a missing invoice.
 class InvoiceServerUnreachable implements Exception {
   InvoiceServerUnreachable([this.message]);
 
@@ -47,7 +47,13 @@ class Api {
   static final _fileDio = Dio(
     BaseOptions(
       // baseUrl: 'https://localhost:8081',
-      baseUrl: 'https://b2b.amefird.in:8081',
+      // Invoice PDFs through the main site (443): Apache proxies
+      // /invoice-pdf/ to /download/CAMSInvoicing/ of the FTP-HTTPS proxy on
+      // 8081, whose self-signed certificate and missing CORS headers
+      // browsers refuse (docs/INVOICE_PDF_PROXY.md). Not /download/: PD's
+      // web root has a real download/CAMSInvoicing folder.
+      // baseUrl: 'https://b2b.amefird.in:8081',
+      baseUrl: 'https://b2b.amefird.in',
       headers: {'Authorization': 'Basic dnl0bDpPQUlJSkRvaWpmQCM='},
       // sendTimeout: Duration(seconds: 60),
       // connectTimeout: Duration(seconds: 60),
@@ -3661,7 +3667,7 @@ class Api {
         return localFile;
       }
       final response = await _fileDio.get(
-        '/download/CAMSInvoicing/$fileName',
+        '/invoice-pdf/$fileName',
         options: Options(responseType: ResponseType.bytes),
       );
       log('Invoice PDF $fileName: ${response.statusCode}');
@@ -3689,7 +3695,7 @@ class Api {
   }) async {
     try {
       final response = await _fileDio.get(
-        '/download/CAMSInvoicing/$fileName',
+        '/invoice-pdf/$fileName',
         options: Options(responseType: ResponseType.bytes),
       );
 
@@ -3708,7 +3714,9 @@ class Api {
     return null;
   }
 
-  /// A PDF starts with "%PDF".
+  /// A PDF starts with "%PDF". Anything else (the portal's own index.html,
+  /// served for an unknown path while the Apache proxy is not set up) is not
+  /// an invoice.
   static bool _isPdf(Object? data) {
     if (data is! List<int> || data.length < 4) return false;
 
