@@ -3807,6 +3807,24 @@ class Api {
   //   return null;
   // }
 
+  /// POSTs [data] to the JDE orchestrator [name] and returns the reply's
+  /// status code and body, or null when no reply came (network error). Used
+  /// by the Pay2Corp wallet (lib/wallet), which reads every reply itself.
+  static Future<({int? statusCode, Object? data})?> postOrchestrator(
+    String name,
+    Map<String, Object?> data,
+  ) async {
+    try {
+      final response = await _dio.post('/orchestrator/$name', data: data);
+
+      return (statusCode: response.statusCode, data: response.data);
+    } catch (e) {
+      log('postOrchestrator $name error - $e');
+    }
+
+    return null;
+  }
+
   static Future<String?> getPaymentStatus(String receiptNumber) async {
     try {
       final request = {

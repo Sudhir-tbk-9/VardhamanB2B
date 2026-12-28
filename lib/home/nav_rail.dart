@@ -6,8 +6,11 @@ import 'package:vardhman_b2b/app/app_router.dart';
 import 'package:vardhman_b2b/app/theme_variants.dart';
 import 'package:vardhman_b2b/constants.dart';
 import 'package:vardhman_b2b/stock/stock_check_dialog.dart';
+import 'package:vardhman_b2b/wallet/create_pid_dialog.dart';
+import 'package:vardhman_b2b/wallet/wallet_dialog.dart';
 
-/// The side menu: the logo, then Orders, Outstanding and Stock cards.
+/// The side menu: the logo, then Orders, Outstanding, Stock and Wallet
+/// cards.
 ///
 /// Never scrolls: laid out at its full size, it is scaled down as a whole
 /// when the window is shorter than that, so every entry stays in view.
@@ -125,6 +128,30 @@ class NavRail extends StatelessWidget {
                     ),
                   ),
                 ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          // PY only (Pay2Corp UAT wallet): popups, never shown as selected.
+          _RailSection(
+            title: 'WALLET',
+            height: 200,
+            selectedIndex: null,
+            onSelected: (index) {
+              onSelected?.call();
+
+              Get.dialog(
+                index == 0 ? const WalletDialog() : const CreatePidDialog(),
+              );
+            },
+            destinations: const [
+              NavigationRailDestination(
+                icon: Icon(Icons.account_balance_wallet_outlined),
+                label: Text('Wallet'),
+              ),
+              NavigationRailDestination(
+                icon: Icon(Icons.badge_outlined),
+                label: Text('Create PID'),
               ),
             ],
           ),

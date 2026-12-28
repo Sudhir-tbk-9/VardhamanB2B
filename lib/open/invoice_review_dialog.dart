@@ -19,6 +19,8 @@ import 'package:universal_html/html.dart' as html;
 import 'package:vardhman_b2b/common/adaptive_dialog.dart';
 import 'package:vardhman_b2b/common/breakpoints.dart';
 import 'package:vardhman_b2b/common/table_header.dart';
+import 'package:vardhman_b2b/wallet/pay2corp_config.dart';
+import 'package:vardhman_b2b/wallet/wallet_payment_flow.dart';
 
 class InvoiceReviewDialog extends StatelessWidget {
   const InvoiceReviewDialog({
@@ -130,9 +132,21 @@ class InvoiceReviewDialog extends StatelessWidget {
                     const SizedBox(
                       height: 8,
                     ),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: PrimaryButton(
+                    Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: <Widget>[
+                      // PY only: pay from the Pay2Corp wallet instead of
+                      // the gateway.
+                      if (Pay2CorpConfig.isWalletPaymentEnabled)
+                        PrimaryButton(
+                          iconData: Icons.account_balance_wallet_outlined,
+                          text: 'Pay from Wallet',
+                          fillColor: VardhmanColors.darkGrey,
+                          onPressed: payInvoicesFromWallet,
+                        ),
+                      PrimaryButton(
                         iconData: Icons.done_outlined,
                         text: 'Proceed',
                         onPressed: () async {
@@ -381,6 +395,7 @@ class InvoiceReviewDialog extends StatelessWidget {
                           );
                         },
                       ),
+                      ],
                     ),
                     const SizedBox(
                       height: 24,

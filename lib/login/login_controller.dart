@@ -6,6 +6,7 @@ import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:toastification/toastification.dart';
 import 'package:universal_html/html.dart' as html;
+import 'package:vardhman_b2b/wallet/wallet_topup.dart';
 import 'package:vardhman_b2b/api/api.dart';
 import 'package:vardhman_b2b/bulk/bulk_controller.dart';
 import 'package:vardhman_b2b/catalog/catalog_controller.dart';
@@ -688,6 +689,9 @@ class LoginController extends GetxController {
     if (paymentReceiptNumber != null) {
       _checkPaymentStatus(paymentReceiptNumber);
     }
+
+    // Back from the wallet's Top Up page: the Wallet again (PY only).
+    reopenWalletAfterTopUp();
   }
 
   /// Back from the payment gateway: reads the gateway result for the receipt.
