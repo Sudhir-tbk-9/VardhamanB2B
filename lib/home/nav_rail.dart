@@ -17,7 +17,12 @@ class NavRail extends StatelessWidget {
     super.key,
     required this.selectedIndex,
     this.onSelected,
+    this.hasBackdrop = true,
   });
+
+  /// Paints the theme's backdrop behind the cards. False on the home screen,
+  /// where one backdrop runs behind the rail, the header and the page.
+  final bool hasBackdrop;
 
   /// Index into [homeTabPaths] of the tab shown.
   final int selectedIndex;
@@ -26,7 +31,7 @@ class NavRail extends StatelessWidget {
   /// in on a phone.
   final VoidCallback? onSelected;
 
-  static const _width = 120.0;
+  static const width = 140.0;
 
   void _select(BuildContext context, int index) {
     context.go(homeTabPaths[index]);
@@ -43,7 +48,7 @@ class NavRail extends StatelessWidget {
 
     final menu = Container(
       padding: const EdgeInsets.all(8),
-      width: _width,
+      width: width,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
@@ -51,23 +56,23 @@ class NavRail extends StatelessWidget {
             borderRadius: BorderRadius.circular(100),
             child: Image.asset(
               'assets/vytl_icon_white.png',
-              width: 60,
-              height: 60,
+              width: 64,
+              height: 64,
             ),
           ),
           const SizedBox(height: 24),
           _RailSection(
             title: 'ORDERS',
-            height: 310,
+            height: 360,
             selectedIndex: ordersNavSelectedIndex,
             onSelected: (index) => _select(context, index),
             destinations: const [
               NavigationRailDestination(
-                icon: FaIcon(FontAwesomeIcons.droplet, size: 13),
+                icon: FaIcon(FontAwesomeIcons.droplet, size: 16),
                 label: Text('Sampling'),
               ),
               NavigationRailDestination(
-                icon: FaIcon(FontAwesomeIcons.droplet, size: 13),
+                icon: FaIcon(FontAwesomeIcons.droplet, size: 16),
                 label: Text('Labdip'),
               ),
               NavigationRailDestination(
@@ -84,7 +89,7 @@ class NavRail extends StatelessWidget {
           // Paid invoices are a tab in Invoices (Open), not an entry here.
           _RailSection(
             title: 'OUTSTANDING',
-            height: 125,
+            height: 140,
             selectedIndex: paymentsNavSelectedIndex,
             onSelected: (index) => _select(context, index + 4),
             destinations: const [
@@ -98,7 +103,7 @@ class NavRail extends StatelessWidget {
           // A popup rather than a tab, so never shown as selected.
           _RailSection(
             title: 'STOCK',
-            height: 125,
+            height: 140,
             // Narrower sides than the other cards, so "Stock Check" has the
             // room to sit on one line.
             horizontalPadding: 2,
@@ -121,7 +126,7 @@ class NavRail extends StatelessWidget {
                     softWrap: false,
                     // Same size as the other entries' labels.
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 13.5,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
@@ -133,7 +138,7 @@ class NavRail extends StatelessWidget {
           // A page of its own (homeTabPaths index 5), selected while open.
           _RailSection(
             title: 'REPORTS',
-            height: 125,
+            height: 140,
             horizontalPadding: 2,
             selectedIndex: selectedIndex == statusReportIndex ? 0 : null,
             onSelected: (_) => _select(context, statusReportIndex),
@@ -147,7 +152,7 @@ class NavRail extends StatelessWidget {
                     maxLines: 1,
                     softWrap: false,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 13.5,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
@@ -159,25 +164,26 @@ class NavRail extends StatelessWidget {
       ),
     );
 
+    final rail = SizedBox(
+      width: width,
+      // Full size when it fits; otherwise scaled down to the height, with
+      // no scroller.
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.topCenter,
+        child: menu,
+      ),
+    );
+
     return DefaultTextStyle(
       style: TextStyle(
-        fontSize: 13,
+        fontSize: 14,
         color: VardhmanColors.darkGrey,
         fontWeight: FontWeight.w500,
       ),
-      child: ThemeBackdrop(
-        variant: ThemeVariants.current,
-        child: SizedBox(
-          width: _width,
-          // Full size when it fits; otherwise scaled down to the height,
-          // with no scroller.
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.topCenter,
-            child: menu,
-          ),
-        ),
-      ),
+      child: hasBackdrop
+          ? ThemeBackdrop(variant: ThemeVariants.current, child: rail)
+          : rail,
     );
   }
 }
@@ -235,9 +241,9 @@ class _RailSection extends StatelessWidget {
               maxLines: 1,
               softWrap: false,
               style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 0.5,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.6,
               ),
             ),
           ),
@@ -261,19 +267,21 @@ class _RailSection extends StatelessWidget {
               indicatorColor: VardhmanColors.red,
               selectedIconTheme: const IconThemeData(
                 color: Colors.white,
+                size: 26,
               ),
               selectedLabelTextStyle: TextStyle(
                 color: VardhmanColors.red,
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
               ),
               unselectedLabelTextStyle: TextStyle(
                 color: VardhmanColors.darkGrey,
-                fontSize: 12,
+                fontSize: 13.5,
                 fontWeight: FontWeight.w500,
               ),
               unselectedIconTheme: IconThemeData(
                 color: VardhmanColors.darkGrey,
+                size: 26,
               ),
               destinations: destinations,
             ),

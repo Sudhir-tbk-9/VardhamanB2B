@@ -245,7 +245,7 @@ class _HomeScaffoldState extends State<HomeScaffold> {
       key: _scaffoldKey,
       drawer: isCompact
           ? Drawer(
-              width: 120,
+              width: NavRail.width,
               shape: const RoundedRectangleBorder(),
               child: NavRail(
                 selectedIndex: widget.tabIndex,
@@ -253,159 +253,184 @@ class _HomeScaffoldState extends State<HomeScaffold> {
               ),
             )
           : null,
+      // One theme backdrop behind the side menu, the header and the page
+      // (each painted its own before); pages other than the Status Report
+      // keep their white background over it.
       body: Obx(
-        () => Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            if (!isCompact) NavRail(selectedIndex: widget.tabIndex),
-            Expanded(
-              child: Column(
-                children: <Widget>[
-                  ThemeBackdrop(
-                    variant: ThemeVariants.current,
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
-                    child: Container(
-                      height: 50,
-                      padding: EdgeInsets.only(right: 4),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          if (isCompact)
-                            IconButton(
-                              tooltip: 'Menu',
-                              icon: const Icon(
-                                Icons.menu,
-                                color: Colors.white,
-                              ),
-                              onPressed: () =>
-                                  _scaffoldKey.currentState?.openDrawer(),
-                            ),
-                          Flexible(
-                            child: Text(
-                              isCompact
-                                  ? 'Vardhman B2B'
-                                  : 'Vardhman B2B Portal v2.0',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          // Welcome and the account menu kept together on
-                          // the right. The menu opens on click only.
-                          Flexible(
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const SegmentHeaderButton(),
-                                const SizedBox(width: 12),
-                                Flexible(
-                                  child: Text(
-                                    welcomeText(
-                                      loginId: Get.find<LoginController>()
-                                          .rxUserId
-                                          .value,
-                                      userName: userController
-                                          .rxUserDetail.value.name,
-                                      soldToNumber: userController
-                                          .rxUserDetail.value.soldToNumber,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                                PopupMenuButton<_AccountMenuItem>(
-                                  tooltip: 'Menu',
-                                  icon: const Icon(
-                                    Icons.more_vert,
-                                    color: Colors.white,
-                                  ),
-                                  position: PopupMenuPosition.under,
+        () => ThemeBackdrop(
+          variant: ThemeVariants.current,
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          imageWidth: 1600,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (!isCompact)
+                NavRail(selectedIndex: widget.tabIndex, hasBackdrop: false),
+              Expanded(
+                child: Column(
+                  children: <Widget>[
+                    // On the shared backdrop.
+                    Material(
+                      type: MaterialType.transparency,
+                      child: Container(
+                        height: 50,
+                        padding: EdgeInsets.only(right: 4),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            if (isCompact)
+                              IconButton(
+                                tooltip: 'Menu',
+                                icon: const Icon(
+                                  Icons.menu,
                                   color: Colors.white,
-                                  surfaceTintColor: Colors.transparent,
-                                  elevation: 8,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                                  // The header strip runs to the menu's edges.
-                                  clipBehavior: Clip.antiAlias,
-                                  menuPadding: const EdgeInsets.only(bottom: 6),
-                                  constraints:
-                                      const BoxConstraints(minWidth: 260),
-                                  popUpAnimationStyle: const AnimationStyle(
-                                    duration: Duration(milliseconds: 150),
-                                    reverseDuration:
-                                        Duration(milliseconds: 100),
-                                  ),
-                                  onSelected: _onAccountMenuSelected,
-                                  itemBuilder: (context) => [
-                                    _accountMenuHeader(userController),
-                                    const PopupMenuDivider(height: 6),
-                                    if (userController
-                                            .rxUserDetail.value.role !=
-                                        'CUSTOMER')
-                                      _accountMenuEntry(
-                                        _AccountMenuItem.orderSummary,
-                                        Icons.summarize_outlined,
-                                        'Order Summary',
-                                      ),
-                                    _accountMenuEntry(
-                                      _AccountMenuItem.theme,
-                                      Icons.palette_outlined,
-                                      'Theme',
-                                    ),
-                                    _accountMenuEntry(
-                                      _AccountMenuItem.myDetails,
-                                      Icons.account_circle_outlined,
-                                      'My Details',
-                                    ),
-                                    const PopupMenuDivider(),
-                                    _accountMenuEntry(
-                                      _AccountMenuItem.logout,
-                                      Icons.logout,
-                                      'Logout',
-                                      color: VardhmanColors.red,
-                                    ),
-                                  ],
                                 ),
-                              ],
+                                onPressed: () =>
+                                    _scaffoldKey.currentState?.openDrawer(),
+                              ),
+                            Flexible(
+                              child: Text(
+                                isCompact
+                                    ? 'Vardhman B2B'
+                                    : 'Vardhman B2B Portal v2.0',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 16),
+                            // Welcome and the account menu kept together on
+                            // the right. The menu opens on click only.
+                            Flexible(
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const SegmentHeaderButton(),
+                                  const SizedBox(width: 12),
+                                  Flexible(
+                                    child: Text(
+                                      welcomeText(
+                                        loginId: Get.find<LoginController>()
+                                            .rxUserId
+                                            .value,
+                                        userName: userController
+                                            .rxUserDetail.value.name,
+                                        soldToNumber: userController
+                                            .rxUserDetail.value.soldToNumber,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                  PopupMenuButton<_AccountMenuItem>(
+                                    tooltip: 'Menu',
+                                    icon: const Icon(
+                                      Icons.more_vert,
+                                      color: Colors.white,
+                                    ),
+                                    position: PopupMenuPosition.under,
+                                    color: Colors.white,
+                                    surfaceTintColor: Colors.transparent,
+                                    elevation: 8,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                    // The header strip runs to the menu's edges.
+                                    clipBehavior: Clip.antiAlias,
+                                    menuPadding: const EdgeInsets.only(bottom: 6),
+                                    constraints:
+                                        const BoxConstraints(minWidth: 260),
+                                    popUpAnimationStyle: const AnimationStyle(
+                                      duration: Duration(milliseconds: 150),
+                                      reverseDuration:
+                                          Duration(milliseconds: 100),
+                                    ),
+                                    onSelected: _onAccountMenuSelected,
+                                    itemBuilder: (context) => [
+                                      _accountMenuHeader(userController),
+                                      const PopupMenuDivider(height: 6),
+                                      if (userController
+                                              .rxUserDetail.value.role !=
+                                          'CUSTOMER')
+                                        _accountMenuEntry(
+                                          _AccountMenuItem.orderSummary,
+                                          Icons.summarize_outlined,
+                                          'Order Summary',
+                                        ),
+                                      _accountMenuEntry(
+                                        _AccountMenuItem.theme,
+                                        Icons.palette_outlined,
+                                        'Theme',
+                                      ),
+                                      _accountMenuEntry(
+                                        _AccountMenuItem.myDetails,
+                                        Icons.account_circle_outlined,
+                                        'My Details',
+                                      ),
+                                      const PopupMenuDivider(),
+                                      _accountMenuEntry(
+                                        _AccountMenuItem.logout,
+                                        Icons.logout,
+                                        'Logout',
+                                        color: VardhmanColors.red,
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  Expanded(
-                    // Order matches the nav rail indexes: 0–3 orders,
-                    // 4 invoices, with Paid as its tab (see NavRail),
-                    // 5 Status Report (header menu).
-                    child: LazyIndexedStack(
-                      index: widget.tabIndex,
-                      children: const <Widget>[
-                        SamplingView(),
-                        LabdipView(),
-                        DtmView(),
-                        BulkView(),
-                        OpenView(),
-                        StatusReportView(),
-                      ],
+                    Expanded(
+                      // Order matches the nav rail indexes: 0–3 orders,
+                      // 4 invoices, with Paid as its tab (see NavRail),
+                      // 5 Status Report (side menu). Every page is a white
+                      // card with rounded corners on the shared backdrop.
+                      child: Padding(
+                        // A thin frame of backdrop: as much room as
+                        // possible for the page. None on top: the header
+                        // is right above.
+                        padding: isCompact
+                            ? const EdgeInsets.fromLTRB(4, 0, 4, 4)
+                            : const EdgeInsets.fromLTRB(4, 0, 8, 8),
+                        child: Material(
+                          color: Colors.white,
+                          elevation: 6,
+                          clipBehavior: Clip.antiAlias,
+                          borderRadius:
+                              BorderRadius.circular(isCompact ? 10 : 14),
+                          child: LazyIndexedStack(
+                            index: widget.tabIndex,
+                            children: const <Widget>[
+                              SamplingView(),
+                              LabdipView(),
+                              DtmView(),
+                              BulkView(),
+                              OpenView(),
+                              StatusReportView(),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

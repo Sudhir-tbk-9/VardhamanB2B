@@ -7,9 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:vardhman_b2b/api/api.dart';
 import 'package:vardhman_b2b/api/order_inquiry_line.dart';
 import 'package:vardhman_b2b/app/theme_variants.dart';
-import 'package:vardhman_b2b/common/breakpoints.dart';
 import 'package:vardhman_b2b/common/order_detail_column_label.dart';
-import 'package:vardhman_b2b/common/primary_button.dart';
 import 'package:vardhman_b2b/common/secondary_button.dart';
 import 'package:vardhman_b2b/common/table_header.dart';
 import 'package:vardhman_b2b/common/vardhman_loader.dart';
@@ -430,52 +428,152 @@ class _StatusReportViewState extends State<StatusReportView> {
 
   @override
   Widget build(BuildContext context) {
-    // Read on every build: a theme switch rebuilds the page.
-    final variant = ThemeVariants.current;
-
-    final isCompact = context.isCompact;
-
-    // The theme's backdrop (photo, gradient, pattern) around a white card.
-    return ThemeBackdrop(
-      variant: variant,
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      child: Padding(
-        padding: EdgeInsets.all(isCompact ? 8 : 16),
-        child: Material(
-          color: Colors.white,
-          elevation: 6,
-          clipBehavior: Clip.antiAlias,
-          borderRadius: BorderRadius.circular(isCompact ? 10 : 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              _filterBar(),
-              Expanded(
-                child: LoadingOverlay(
-                  isLoading: _isLoading,
-                  child: _results(),
-                ),
-              ),
-              if (_lines != null && _lines!.isNotEmpty)
-                _footer(_filteredLines, of: _lines!.length),
-            ],
+    // In HomeScaffold's white rounded card, like every page.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _filterBar(),
+        Expanded(
+          child: LoadingOverlay(
+            isLoading: _isLoading,
+            child: _results(),
           ),
         ),
-      ),
+        if (_lines != null && _lines!.isNotEmpty)
+          _footer(_filteredLines, of: _lines!.length),
+      ],
     );
   }
 
+  /// Space a group card takes besides its fields: the gradient strip and
+  /// the padding either side.
+  static const double _groupChrome = 4 + 9 + 9;
+
+  /// Gap between the fields of a group, and between the groups.
+  static const double _fieldGap = 8, _groupGap = 10;
+
+  /// About the Search button's width.
+  static const double _searchWidth = 122;
+
   /// Search filters in groups (Customer, Order, Period, Pendency), each a
-  /// tinted card with a caption, and Search at the end.
+  /// white card on a wash of the theme's colours, and Search at the end. On
+  /// one line when there is room, the fields sharing the width; otherwise
+  /// wrapped at fixed widths.
   Widget _filterBar() {
+    final variant = ThemeVariants.current;
+
     final canSearch =
         _orderType != null && _customerCode.text.trim().isNotEmpty;
 
-    final variant = ThemeVariants.current;
+    final groups = <_FilterGroup>[
+      _FilterGroup('Customer', Icons.storefront_outlined, <_FilterField>[
+        _FilterField(
+          'Customer No',
+          width: 95,
+          isRequired: true,
+          isEnabled: _canEditCustomer && !_isLoading,
+          child: _textBox(
+            _customerCode,
+            isEditable: _canEditCustomer,
+            digitsOnly: true,
+            onEdited: () => _isCustomerCodeEdited = true,
+          ),
+        ),
+        _FilterField(
+          'Business Unit',
+          width: 90,
+          isEnabled: false,
+          child: _textBox(_businessUnit, isEditable: false),
+        ),
+      ]),
+      _FilterGroup('Order', Icons.category_outlined, <_FilterField>[
+        _FilterField(
+          'Order Type',
+          width: 110,
+          isRequired: true,
+          isEnabled: !_isLoading,
+          child: _dropdown<StatusReportOrderType>(
+            value: _orderType,
+            values: StatusReportOrderType.values,
+            labelOf: (type) => type.label,
+            onChanged: (type) => setState(() => _orderType = type),
+          ),
+        ),
+      ]),
+      _FilterGroup(
+        'Period',
+        Icons.date_range_outlined,
+        note: _rangeNote ?? 'At most $_maxRangeDays days',
+        isNoteWarning: _rangeNote != null,
+        <_FilterField>[
+          _FilterField(
+            'From Date',
+            width: 120,
+            isEnabled: !_isLoading,
+            child: _DateBox(
+              text: _shownDate.format(_fromDate),
+              onTap: _isLoading ? null : _pickFrom,
+            ),
+          ),
+          _FilterField(
+            'To Date',
+            width: 120,
+            isEnabled: !_isLoading,
+            child: _DateBox(
+              text: _shownDate.format(_toDate),
+              onTap: _isLoading ? null : _pickTo,
+            ),
+          ),
+          _FilterField(
+            'Range',
+            width: 120,
+            isEnabled: !_isLoading,
+            child: _dropdown<ReportDateRange>(
+              value: _range,
+              values: ReportDateRange.values,
+              labelOf: (range) => range.label,
+              onChanged: _selectRange,
+              hint: 'Custom',
+            ),
+          ),
+        ],
+      ),
+      _FilterGroup('Pendency', Icons.pending_actions_outlined, <_FilterField>[
+        _FilterField(
+          'Order Pendency',
+          width: 110,
+          isEnabled: !_isLoading,
+          child: _dropdown<OrderPendency>(
+            value: _orderPendency,
+            values: OrderPendency.values,
+            labelOf: (pendency) => pendency.label,
+            // The field's label says which pendency.
+            shownLabelOf: (pendency) => pendency.shortLabel,
+            onChanged: (pendency) => setState(() => _orderPendency = pendency),
+          ),
+        ),
+        _FilterField(
+          'SKU Pendency',
+          width: 110,
+          isEnabled: !_isLoading,
+          child: _dropdown<SkuPendency>(
+            value: _skuPendency,
+            values: SkuPendency.values,
+            labelOf: (pendency) => pendency.label,
+            shownLabelOf: (pendency) => pendency.shortLabel,
+            onChanged: (pendency) => setState(() => _skuPendency = pendency),
+          ),
+        ),
+      ]),
+    ];
+
+    final search = _SearchButton(
+      isBusy: _isLoading,
+      onPressed: canSearch ? _search : null,
+    );
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+      padding: const EdgeInsets.all(14),
       // A light wash of the theme's colours behind the white group cards.
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -491,149 +589,65 @@ class _StatusReportViewState extends State<StatusReportView> {
           bottom: BorderSide(color: variant.primary.withAlpha(45)),
         ),
       ),
-      // The groups spread over the whole row; Search at its very end.
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        spacing: 16,
-        children: <Widget>[
-          Expanded(
-            child: Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.end,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // One line: each group as wide as its fields' share, Search at
+          // the very end, centred on the groups' height.
+          // The fields' widths are the narrowest that show their text whole:
+          // one line only once they all fit.
+          final oneLineWidth = groups.fold<double>(
+            _searchWidth + 2,
+            (sum, group) => sum + group.minWidth + _groupGap,
+          );
+
+          if (constraints.maxWidth >= oneLineWidth) {
+            return Row(
+              spacing: _groupGap,
               children: <Widget>[
-                _group('Customer', Icons.storefront_outlined, <Widget>[
-                  _labelled(
-                    'Customer No',
-                    width: 120,
-                    isRequired: true,
-                    child: _textBox(
-                      _customerCode,
-                      isEditable: _canEditCustomer,
-                      digitsOnly: true,
-                      onEdited: () => _isCustomerCodeEdited = true,
-                    ),
+                for (final group in groups)
+                  Expanded(
+                    flex: group.minWidth.round(),
+                    child: _group(group, isOneLine: true),
                   ),
-                  _labelled(
-                    'Business Unit',
-                    width: 120,
-                    child: _textBox(_businessUnit, isEditable: false),
-                  ),
-                ]),
-                _group('Order', Icons.category_outlined, <Widget>[
-                  _labelled(
-                    'Order Type',
-                    width: 140,
-                    isRequired: true,
-                    child: _dropdown<StatusReportOrderType>(
-                      width: 140,
-                      value: _orderType,
-                      values: StatusReportOrderType.values,
-                      labelOf: (type) => type.label,
-                      onChanged: (type) => setState(() => _orderType = type),
-                    ),
-                  ),
-                ]),
-                _group(
-                    'Period',
-                    Icons.date_range_outlined,
-                    note: _rangeNote ??
-                        'The date range can be at most $_maxRangeDays days.',
-                    isNoteWarning: _rangeNote != null,
-                    <Widget>[
-                      _labelled(
-                        'From Date',
-                        width: 140,
-                        child: _DateBox(
-                          text: _shownDate.format(_fromDate),
-                          onTap: _isLoading ? null : _pickFrom,
-                        ),
-                      ),
-                      _labelled(
-                        'To Date',
-                        width: 140,
-                        child: _DateBox(
-                          text: _shownDate.format(_toDate),
-                          onTap: _isLoading ? null : _pickTo,
-                        ),
-                      ),
-                      _labelled(
-                        'Range',
-                        width: 140,
-                        child: _dropdown<ReportDateRange>(
-                          width: 140,
-                          value: _range,
-                          values: ReportDateRange.values,
-                          labelOf: (range) => range.label,
-                          onChanged: _selectRange,
-                          hint: 'Custom',
-                        ),
-                      ),
-                    ]),
-                _group('Pendency', Icons.pending_actions_outlined, <Widget>[
-                  _labelled(
-                    'Order Pendency',
-                    width: 220,
-                    child: _dropdown<OrderPendency>(
-                      width: 220,
-                      value: _orderPendency,
-                      values: OrderPendency.values,
-                      labelOf: (pendency) => pendency.label,
-                      onChanged: (pendency) =>
-                          setState(() => _orderPendency = pendency),
-                    ),
-                  ),
-                  _labelled(
-                    'SKU Pendency',
-                    width: 210,
-                    child: _dropdown<SkuPendency>(
-                      width: 210,
-                      value: _skuPendency,
-                      values: SkuPendency.values,
-                      labelOf: (pendency) => pendency.label,
-                      onChanged: (pendency) =>
-                          setState(() => _skuPendency = pendency),
-                    ),
-                  ),
-                ]),
+                const SizedBox(width: 2),
+                search,
               ],
-            ),
-          ),
-          // Level with the fields' boxes, under the groups' padding.
-          Padding(
-            padding: const EdgeInsets.only(bottom: 13),
-            child: SizedBox(
-              height: _fieldHeight,
-              child: PrimaryButton(
-                text: 'Search',
-                iconData: Icons.search,
-                isBusy: _isLoading,
-                onPressed: canSearch ? _search : null,
-              ),
-            ),
-          ),
-        ],
+            );
+          }
+
+          return Wrap(
+            spacing: _groupGap,
+            runSpacing: _groupGap,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              for (final group in groups) _group(group, isOneLine: false),
+              search,
+            ],
+          );
+        },
       ),
     );
   }
 
   /// A white card of filters on the theme's wash: a strip of the theme's
-  /// gradient on its left, a round gradient badge with [icon] and the
-  /// caption, e.g. PERIOD, and an optional [note] beside it
-  /// ([isNoteWarning]: in the warning colour).
-  Widget _group(
-    String title,
-    IconData icon,
-    List<Widget> fields, {
-    String? note,
-    bool isNoteWarning = false,
-  }) {
+  /// gradient on its left, a round gradient badge with the group's icon and
+  /// its caption, e.g. PERIOD, and its note beside it. [isOneLine]: the
+  /// fields share the card's width; otherwise each has its own width.
+  Widget _group(_FilterGroup group, {required bool isOneLine}) {
     final variant = ThemeVariants.current;
 
-    final noteColor = isNoteWarning
+    final note = group.note;
+
+    final noteColor = group.isNoteWarning
         ? VardhmanColors.orange
         : VardhmanColors.darkGrey.withAlpha(170);
+
+    final fields = <Widget>[
+      for (final field in group.fields)
+        isOneLine
+            ? Expanded(flex: field.width.round(), child: _labelled(field))
+            : SizedBox(width: field.width + 24, child: _labelled(field)),
+    ];
 
     return Container(
       clipBehavior: Clip.antiAlias,
@@ -649,13 +663,81 @@ class _StatusReportViewState extends State<StatusReportView> {
           ),
         ],
       ),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Container(
-              width: 4,
+      // The strip is laid over the card's left edge, so the card takes the
+      // fields' real height (IntrinsicHeight under-measured the outlined
+      // fields, whose labels sit in their borders).
+      child: Stack(
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4 + 9, 9, 9, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              spacing: 7,
+              children: <Widget>[
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: <Widget>[
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: variant.primaryFill(),
+                      ),
+                      child: Icon(
+                        group.icon,
+                        size: 12,
+                        color: Colors.white,
+                      ),
+                    ),
+                    Text(
+                      group.title.toUpperCase(),
+                      style: TextStyle(
+                        color: variant.primary,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1,
+                      ),
+                    ),
+                    if (note != null) ...[
+                      Icon(Icons.info_outline, size: 12, color: noteColor),
+                      // Cut to the card's width; all of it on hover.
+                      Flexible(
+                        child: Tooltip(
+                          message: note,
+                          child: Text(
+                            note,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: noteColor,
+                              fontSize: 11,
+                              fontWeight: group.isNoteWarning
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                Row(
+                  mainAxisSize: isOneLine ? MainAxisSize.max : MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  spacing: _fieldGap,
+                  children: fields,
+                ),
+              ],
+            ),
+          ),
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: 4,
+            child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: variant.primaryFill(
                   begin: Alignment.topCenter,
@@ -663,124 +745,81 @@ class _StatusReportViewState extends State<StatusReportView> {
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 14, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                spacing: 8,
-                children: <Widget>[
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 7,
-                    children: <Widget>[
-                      Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: variant.primaryFill(),
-                        ),
-                        child: Icon(icon, size: 12, color: Colors.white),
-                      ),
-                      Text(
-                        title.toUpperCase(),
-                        style: TextStyle(
-                          color: variant.primary,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1,
-                        ),
-                      ),
-                      if (note != null) ...[
-                        Icon(Icons.info_outline, size: 12, color: noteColor),
-                        // Kept within the group's width; all of it on hover.
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 320),
-                          child: Tooltip(
-                            message: note,
-                            child: Text(
-                              note,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: noteColor,
-                                fontSize: 11,
-                                fontWeight: isNoteWarning
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    spacing: 10,
-                    children: fields,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 
   /// Height of every box in the filter bar and the results toolbar.
-  static const double _fieldHeight = 38;
+  static const double _fieldHeight = 44;
 
-  Widget _labelled(
-    String label, {
-    required Widget child,
-    required double width,
-    bool isRequired = false,
-  }) {
-    return SizedBox(
-      width: width,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        spacing: 4,
-        children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.only(left: 2),
-            child: Text.rich(
-              TextSpan(
-                text: label,
-                children: <InlineSpan>[
-                  if (isRequired)
-                    TextSpan(
-                      text: ' *',
-                      style: TextStyle(color: VardhmanColors.error),
-                    ),
-                ],
-              ),
-              style: TextStyle(
-                color: VardhmanColors.darkGrey,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+  /// The theme's outline for the filter boxes, as on the order screens.
+  static OutlineInputBorder _outline(Color color, {double width = 1}) {
+    return OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(color: color, width: width),
+    );
+  }
+
+  /// [field]'s box, its label in the top border (as in the order screens'
+  /// filters); greyed when it can't be changed.
+  Widget _labelled(_FilterField field) {
+    final variant = ThemeVariants.current;
+
+    return InputDecorator(
+      isEmpty: false,
+      decoration: InputDecoration(
+        isDense: true,
+        enabled: field.isEnabled,
+        filled: !field.isEnabled,
+        fillColor: variant.surface.withAlpha(170),
+        floatingLabelBehavior: FloatingLabelBehavior.always,
+        label: Text.rich(
+          TextSpan(
+            text: field.label,
+            children: <InlineSpan>[
+              if (field.isRequired)
+                TextSpan(
+                  text: ' *',
+                  style: TextStyle(color: VardhmanColors.error),
+                ),
+            ],
           ),
-          child,
-        ],
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        labelStyle: TextStyle(
+          color: VardhmanColors.darkGrey,
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+        ),
+        floatingLabelStyle: TextStyle(
+          color: field.isEnabled
+              ? variant.primary
+              : VardhmanColors.darkGrey.withAlpha(170),
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
+        ),
+        contentPadding: EdgeInsets.zero,
+        border: _outline(variant.primary.withAlpha(90)),
+        enabledBorder: _outline(variant.primary.withAlpha(90)),
+        disabledBorder: _outline(VardhmanColors.darkGrey.withAlpha(60)),
+        focusedBorder: _outline(variant.primary, width: 1.5),
       ),
+      child: SizedBox(height: _fieldHeight, child: field.child),
     );
   }
 
   /// A dropdown in the filter bar's box style; [hint] until one is picked.
   /// Its list opens under the box, so the label above stays in view.
   Widget _dropdown<T>({
-    required double width,
     required T? value,
     required List<T> values,
     required String Function(T value) labelOf,
     required ValueChanged<T?> onChanged,
     String hint = 'Select',
+    String Function(T value)? shownLabelOf,
   }) {
     final isEnabled = !_isLoading;
 
@@ -793,14 +832,14 @@ class _StatusReportViewState extends State<StatusReportView> {
       color: Colors.white,
       surfaceTintColor: Colors.transparent,
       elevation: 6,
-      constraints: BoxConstraints(minWidth: width, maxWidth: width + 60),
+      constraints: const BoxConstraints(minWidth: 170, maxWidth: 280),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       onSelected: onChanged,
       itemBuilder: (context) => <PopupMenuEntry<T>>[
         for (final item in values)
           PopupMenuItem<T>(
             value: item,
-            height: 38,
+            height: 40,
             child: Row(
               spacing: 8,
               children: <Widget>[
@@ -823,23 +862,21 @@ class _StatusReportViewState extends State<StatusReportView> {
             ),
           ),
       ],
-      child: Container(
-        height: _fieldHeight,
-        padding: const EdgeInsets.only(left: 10, right: 6),
-        decoration: _boxDecoration(isEnabled: isEnabled),
+      child: Padding(
+        padding: const EdgeInsets.only(left: 12, right: 6),
         child: Row(
           spacing: 4,
           children: <Widget>[
             Expanded(
               child: Text(
-                value == null ? hint : labelOf(value),
+                value == null ? hint : (shownLabelOf ?? labelOf)(value),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: value == null
                       ? VardhmanColors.darkGrey.withAlpha(150)
                       : VardhmanColors.darkGrey,
-                  fontSize: 13,
+                  fontSize: 14,
                   fontWeight: value == null ? FontWeight.w400 : FontWeight.w600,
                 ),
               ),
@@ -864,10 +901,8 @@ class _StatusReportViewState extends State<StatusReportView> {
   }) {
     final isEnabled = isEditable && !_isLoading;
 
-    return Container(
-      height: _fieldHeight,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: _boxDecoration(isEnabled: isEnabled),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Row(
         spacing: 6,
         children: <Widget>[
@@ -879,9 +914,10 @@ class _StatusReportViewState extends State<StatusReportView> {
                 if (digitsOnly) FilteringTextInputFormatter.digitsOnly,
               ],
               onChanged: (_) => setState(() => onEdited?.call()),
+              textAlignVertical: TextAlignVertical.center,
               style: TextStyle(
                 color: VardhmanColors.darkGrey,
-                fontSize: 13,
+                fontSize: 14,
                 fontWeight: FontWeight.w600,
               ),
               decoration: const InputDecoration(
@@ -959,6 +995,15 @@ class _StatusReportViewState extends State<StatusReportView> {
 
   /// Over the table: Article, PO Number, Customer Name and Order Number
   /// filters on the loaded lines, Reset, and the exports of what is shown.
+  /// Narrowest toolbar on which the REFINE boxes share one line; below it
+  /// the line scrolls sideways with the boxes at [_refineBoxWidth].
+  static const double _refineOneLineWidth = 900;
+
+  static const double _refineBoxWidth = 160;
+
+  /// Over the table, on one line: the Article, Shade, PO Number, Customer
+  /// Name and Order Number filters on the loaded lines, Reset, the count
+  /// of lines shown, and Export (PDF or Excel, picked from its menu).
   Widget _resultsToolbar() {
     final variant = ThemeVariants.current;
 
@@ -968,6 +1013,52 @@ class _StatusReportViewState extends State<StatusReportView> {
 
     final all = _lines?.length ?? 0;
 
+    final boxes = <(TextEditingController, String, IconData)>[
+      (_articleFilter, 'Article', Icons.style_outlined),
+      (_shadeFilter, 'Shade', Icons.palette_outlined),
+      (_poFilter, 'PO Number', Icons.receipt_long_outlined),
+      (_customerNameFilter, 'Customer Name', Icons.person_outline),
+      (_orderNumberFilter, 'Order Number', Icons.tag),
+    ];
+
+    final lead = Tooltip(
+      message: 'Refine the lines shown',
+      child: Container(
+        padding: const EdgeInsets.all(7),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: variant.primaryFill(),
+        ),
+        child: const Icon(Icons.tune, size: 16, color: Colors.white),
+      ),
+    );
+
+    final trailing = <Widget>[
+      _PillButton(
+        icon: Icons.restart_alt,
+        text: 'Reset',
+        onPressed: _hasResultFilter ? _resetResultFilters : null,
+      ),
+      // Lines shown, of those loaded.
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: variant.primary.withAlpha(28),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Text(
+          shown == all ? '$all lines' : '$shown of $all lines',
+          maxLines: 1,
+          style: TextStyle(
+            color: variant.primary,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+      _exportMenu(canExport: canExport),
+    ];
+
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
       decoration: BoxDecoration(
@@ -976,134 +1067,159 @@ class _StatusReportViewState extends State<StatusReportView> {
           bottom: BorderSide(color: variant.primary.withAlpha(35)),
         ),
       ),
-      child: Wrap(
-        spacing: 12,
-        runSpacing: 10,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        alignment: WrapAlignment.spaceBetween,
-        children: <Widget>[
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: <Widget>[
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 6,
-                children: <Widget>[
-                  Icon(Icons.tune, size: 16, color: variant.primary),
-                  Text(
-                    'REFINE',
-                    style: TextStyle(
-                      color: variant.primary,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1,
-                    ),
-                  ),
-                ],
-              ),
-              _filterBox(_articleFilter, 'Article', Icons.style_outlined),
-              _filterBox(_shadeFilter, 'Shade', Icons.palette_outlined),
-              _filterBox(_poFilter, 'PO Number', Icons.receipt_long_outlined),
-              _filterBox(
-                _customerNameFilter,
-                'Customer Name',
-                Icons.person_outline,
-              ),
-              _filterBox(_orderNumberFilter, 'Order Number', Icons.tag),
-              _PillButton(
-                icon: Icons.restart_alt,
-                text: 'Reset',
-                onPressed: _hasResultFilter ? _resetResultFilters : null,
-              ),
-            ],
-          ),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: <Widget>[
-              // Lines shown, of those loaded.
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: variant.primary.withAlpha(28),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  shown == all ? '$all lines' : '$shown of $all lines',
-                  style: TextStyle(
-                    color: variant.primary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              _PillButton(
-                icon: Icons.picture_as_pdf_outlined,
-                text: 'Export PDF',
-                isFilled: true,
-                onPressed: canExport ? () => _export(isPdf: true) : null,
-              ),
-              _PillButton(
-                icon: Icons.grid_on_outlined,
-                text: 'Export Excel',
-                isFilled: true,
-                onPressed: canExport ? () => _export(isPdf: false) : null,
-              ),
-            ],
-          ),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth >= _refineOneLineWidth) {
+            return Row(
+              spacing: 10,
+              children: <Widget>[
+                lead,
+                for (final (controller, hint, icon) in boxes)
+                  Expanded(child: _filterBox(controller, hint, icon)),
+                ...trailing,
+              ],
+            );
+          }
+
+          // Too narrow to share: still one line, scrolled sideways.
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              spacing: 10,
+              children: <Widget>[
+                lead,
+                for (final (controller, hint, icon) in boxes)
+                  _filterBox(controller, hint, icon, width: _refineBoxWidth),
+                ...trailing,
+              ],
+            ),
+          );
+        },
       ),
     );
   }
 
+  /// Export: one button; its menu, under it, offers PDF or Excel of the
+  /// lines shown.
+  Widget _exportMenu({required bool canExport}) {
+    final variant = ThemeVariants.current;
+
+    PopupMenuItem<bool> item(bool isPdf) => PopupMenuItem<bool>(
+          value: isPdf,
+          height: 42,
+          child: Row(
+            spacing: 10,
+            children: <Widget>[
+              Icon(
+                isPdf ? Icons.picture_as_pdf_outlined : Icons.grid_on_outlined,
+                size: 18,
+                color: variant.primary,
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    isPdf ? 'PDF' : 'Excel',
+                    style: TextStyle(
+                      color: VardhmanColors.darkGrey,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    isPdf ? 'To print or share' : 'To sort, filter and sum',
+                    style: TextStyle(
+                      color: VardhmanColors.darkGrey.withAlpha(150),
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+
+    return PopupMenuButton<bool>(
+      enabled: canExport,
+      tooltip: '',
+      position: PopupMenuPosition.under,
+      offset: const Offset(0, 6),
+      color: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      elevation: 6,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      onSelected: (isPdf) => _export(isPdf: isPdf),
+      itemBuilder: (context) => <PopupMenuEntry<bool>>[item(true), item(false)],
+      // Drawn as a button; the menu takes the taps.
+      child: IgnorePointer(
+        child: _PillButton(
+          icon: _isExporting ? Icons.hourglass_top : Icons.download_rounded,
+          text: _isExporting ? 'Exporting…' : 'Export',
+          isFilled: true,
+          trailingIcon: Icons.keyboard_arrow_down,
+          onPressed: canExport ? () {} : null,
+        ),
+      ),
+    );
+  }
+
+  /// A REFINE box, outlined with its label in the top border once typed
+  /// in (as in the order screens' filters); [width] null: as wide as its
+  /// parent lets it.
   Widget _filterBox(
     TextEditingController controller,
-    String hint,
-    IconData icon,
-  ) {
-    return Container(
-      width: 160,
-      height: _fieldHeight,
-      padding: const EdgeInsets.only(left: 8, right: 4),
-      decoration: _boxDecoration(),
-      child: Row(
-        spacing: 6,
-        children: <Widget>[
-          Icon(icon, size: 16, color: VardhmanColors.red),
-          Expanded(
-            child: TextField(
-              controller: controller,
-              onChanged: (_) => setState(() {}),
-              style: TextStyle(color: VardhmanColors.darkGrey, fontSize: 13),
-              decoration: InputDecoration(
-                isDense: true,
-                border: InputBorder.none,
-                contentPadding: EdgeInsets.zero,
-                hintText: hint,
-                hintStyle: TextStyle(
-                  color: VardhmanColors.darkGrey.withAlpha(140),
-                  fontSize: 13,
-                ),
-              ),
-            ),
+    String label,
+    IconData icon, {
+    double? width,
+  }) {
+    final variant = ThemeVariants.current;
+
+    return SizedBox(
+      width: width,
+      child: TextField(
+        controller: controller,
+        onChanged: (_) => setState(() {}),
+        style: TextStyle(color: VardhmanColors.darkGrey, fontSize: 14),
+        decoration: InputDecoration(
+          isDense: true,
+          filled: true,
+          fillColor: Colors.white,
+          labelText: label,
+          labelStyle: TextStyle(
+            color: VardhmanColors.darkGrey.withAlpha(170),
+            fontSize: 14,
           ),
-          if (controller.text.isNotEmpty)
-            InkWell(
-              onTap: () => setState(controller.clear),
-              borderRadius: BorderRadius.circular(10),
-              child: Icon(
-                Icons.close,
-                size: 16,
-                color: VardhmanColors.darkGrey,
-              ),
-            ),
-        ],
+          floatingLabelStyle: TextStyle(
+            color: variant.primary,
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+          ),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 10,
+            vertical: 14,
+          ),
+          prefixIcon: Icon(icon, size: 18, color: variant.primary),
+          prefixIconConstraints: const BoxConstraints(minWidth: 36),
+          suffixIcon: controller.text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Clear',
+                  icon: Icon(
+                    Icons.close,
+                    size: 16,
+                    color: VardhmanColors.darkGrey,
+                  ),
+                  onPressed: () => setState(controller.clear),
+                ),
+          suffixIconConstraints: const BoxConstraints(
+            minWidth: 32,
+            minHeight: 32,
+          ),
+          border: _outline(variant.primary.withAlpha(90)),
+          enabledBorder: _outline(variant.primary.withAlpha(90)),
+          focusedBorder: _outline(variant.primary, width: 1.5),
+        ),
       ),
     );
   }
@@ -1262,22 +1378,6 @@ class _StatusReportViewState extends State<StatusReportView> {
   ];
 }
 
-/// The boxes of the filter bar and results toolbar: white, a thin border,
-/// greyed when locked.
-BoxDecoration _boxDecoration({bool isEnabled = true}) {
-  final variant = ThemeVariants.current;
-
-  return BoxDecoration(
-    borderRadius: BorderRadius.circular(10),
-    border: Border.all(
-      color: isEnabled
-          ? variant.primary.withAlpha(70)
-          : VardhmanColors.darkGrey.withAlpha(40),
-    ),
-    color: isEnabled ? Colors.white : variant.surface.withAlpha(170),
-  );
-}
-
 /// A rounded button of the results toolbar in the theme's colour: outlined,
 /// or [isFilled] with the theme's gradient. Greyed when [onPressed] is
 /// null.
@@ -1287,9 +1387,13 @@ class _PillButton extends StatelessWidget {
     required this.text,
     required this.onPressed,
     this.isFilled = false,
+    this.trailingIcon,
   });
 
   final IconData icon;
+
+  /// After the text, e.g. the arrow of a button that opens a menu.
+  final IconData? trailingIcon;
 
   final String text;
 
@@ -1310,7 +1414,7 @@ class _PillButton extends StatelessWidget {
             : variant.primary;
 
     return Container(
-      height: 34,
+      height: 40,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
         gradient: isFilled && isEnabled ? variant.primaryFill() : null,
@@ -1350,12 +1454,15 @@ class _PillButton extends StatelessWidget {
                 Icon(icon, size: 16, color: foreground),
                 Text(
                   text,
+                  maxLines: 1,
                   style: TextStyle(
                     color: foreground,
                     fontSize: 12.5,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
+                if (trailingIcon != null)
+                  Icon(trailingIcon, size: 18, color: foreground),
               ],
             ),
           ),
@@ -1429,24 +1536,24 @@ class _DateBox extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(10),
-        child: Container(
-          height: _StatusReportViewState._fieldHeight,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: _boxDecoration(isEnabled: onTap != null),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Row(
             spacing: 8,
             children: <Widget>[
               Expanded(
                 child: Text(
                   text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: VardhmanColors.darkGrey,
-                    fontSize: 13,
+                    fontSize: 14,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
-              Icon(Icons.calendar_month, size: 17, color: VardhmanColors.red),
+              Icon(Icons.calendar_month, size: 16, color: VardhmanColors.red),
             ],
           ),
         ),
@@ -1506,6 +1613,127 @@ class _Message extends StatelessWidget {
                 onPressed: action!,
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A field of the search filters: label, its box, and its width when the
+/// filters wrap (its share of the line when they fit on one).
+class _FilterField {
+  const _FilterField(
+    this.label, {
+    required this.width,
+    required this.child,
+    this.isRequired = false,
+    this.isEnabled = true,
+  });
+
+  final String label;
+
+  /// False: greyed, e.g. Business Unit, or while searching.
+  final bool isEnabled;
+
+  final double width;
+
+  final Widget child;
+
+  final bool isRequired;
+}
+
+/// A card of [_FilterField]s with a caption and an optional note.
+class _FilterGroup {
+  const _FilterGroup(
+    this.title,
+    this.icon,
+    this.fields, {
+    this.note,
+    this.isNoteWarning = false,
+  });
+
+  final String title;
+
+  final IconData icon;
+
+  final List<_FilterField> fields;
+
+  final String? note;
+
+  final bool isNoteWarning;
+
+  /// Narrowest the card gets on one line: its fields at their widths, the
+  /// gaps between them, and the card's strip and padding.
+  double get minWidth =>
+      fields.fold<double>(0, (sum, field) => sum + field.width) +
+      _StatusReportViewState._fieldGap * (fields.length - 1) +
+      _StatusReportViewState._groupChrome;
+}
+
+/// Search, at the end of the filters: larger than the other buttons, in the
+/// theme's gradient; a spinner while searching; greyed until it can run.
+class _SearchButton extends StatelessWidget {
+  const _SearchButton({required this.isBusy, required this.onPressed});
+
+  final bool isBusy;
+
+  final Future<void> Function()? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final variant = ThemeVariants.current;
+
+    final isEnabled = onPressed != null && !isBusy;
+
+    return Container(
+      height: 46,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: onPressed != null ? variant.primaryFill() : null,
+        color: onPressed != null ? null : VardhmanColors.darkGrey.withAlpha(60),
+        boxShadow: onPressed != null
+            ? <BoxShadow>[
+                BoxShadow(
+                  color: variant.primary.withAlpha(80),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ]
+            : null,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: isEnabled ? onPressed : null,
+          borderRadius: BorderRadius.circular(24),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: <Widget>[
+                if (isBusy)
+                  const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                else
+                  const Icon(Icons.search, size: 20, color: Colors.white),
+                const Text(
+                  'Search',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

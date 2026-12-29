@@ -32,22 +32,28 @@ enum ReportDateRange {
 /// Status Report filter, Order Pendency. Not sent yet: its logic is to
 /// come.
 enum OrderPendency {
-  incomplete('Incomplete Order Pendency'),
-  complete('Complete Order Pendency');
+  incomplete('Incomplete Order Pendency', 'Incomplete'),
+  complete('Complete Order Pendency', 'Complete');
 
-  const OrderPendency(this.label);
+  const OrderPendency(this.label, this.shortLabel);
 
   final String label;
+
+  /// In the field, whose label already says "Order Pendency".
+  final String shortLabel;
 }
 
 /// Status Report filter, SKU Pendency. Not sent yet: its logic is to come.
 enum SkuPendency {
-  incomplete('Incomplete SKU Pendency'),
-  complete('Complete SKU Pendency');
+  incomplete('Incomplete SKU Pendency', 'Incomplete'),
+  complete('Complete SKU Pendency', 'Complete');
 
-  const SkuPendency(this.label);
+  const SkuPendency(this.label, this.shortLabel);
 
   final String label;
+
+  /// In the field, whose label already says "SKU Pendency".
+  final String shortLabel;
 }
 
 /// One line of the Status Report. JDE sends empty text ("") in place of a

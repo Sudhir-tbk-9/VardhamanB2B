@@ -511,7 +511,12 @@ class ThemeBackdrop extends StatelessWidget {
     this.begin = Alignment.topCenter,
     this.end = Alignment.bottomCenter,
     this.child,
+    this.imageWidth = 640,
   });
+
+  /// Width the photo is decoded at: small for a strip, larger for a backdrop
+  /// behind the whole screen.
+  final int imageWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -525,7 +530,7 @@ class ThemeBackdrop extends StatelessWidget {
               ? null
               : DecorationImage(
                   // The asset is several megapixels; decode a small copy.
-                  image: ResizeImage(AssetImage(image), width: 640),
+                  image: ResizeImage(AssetImage(image), width: imageWidth),
                   fit: BoxFit.cover,
                 ),
         ),
