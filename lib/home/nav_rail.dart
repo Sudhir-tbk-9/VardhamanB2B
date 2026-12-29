@@ -7,7 +7,8 @@ import 'package:vardhman_b2b/app/theme_variants.dart';
 import 'package:vardhman_b2b/constants.dart';
 import 'package:vardhman_b2b/stock/stock_check_dialog.dart';
 
-/// The side menu: the logo, then Orders, Outstanding and Stock cards.
+/// The side menu: the logo, then Orders, Outstanding, Stock and Reports
+/// cards.
 ///
 /// Never scrolls: laid out at its full size, it is scaled down as a whole
 /// when the window is shorter than that, so every entry stays in view.
@@ -37,8 +38,8 @@ class NavRail extends StatelessWidget {
   Widget build(BuildContext context) {
     final ordersNavSelectedIndex = selectedIndex < 4 ? selectedIndex : null;
 
-    final paymentsNavSelectedIndex =
-        selectedIndex > 3 ? selectedIndex - 4 : null;
+    // Invoices only: Status Report (5) is a page with no rail entry.
+    final paymentsNavSelectedIndex = selectedIndex == 4 ? 0 : null;
 
     final menu = Container(
       padding: const EdgeInsets.all(8),
@@ -119,6 +120,32 @@ class NavRail extends StatelessWidget {
                     maxLines: 1,
                     softWrap: false,
                     // Same size as the other entries' labels.
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          // A page of its own (homeTabPaths index 5), selected while open.
+          _RailSection(
+            title: 'REPORTS',
+            height: 125,
+            horizontalPadding: 2,
+            selectedIndex: selectedIndex == statusReportIndex ? 0 : null,
+            onSelected: (_) => _select(context, statusReportIndex),
+            destinations: const [
+              NavigationRailDestination(
+                icon: Icon(Icons.assignment_outlined),
+                label: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    'Status Report',
+                    maxLines: 1,
+                    softWrap: false,
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w500,

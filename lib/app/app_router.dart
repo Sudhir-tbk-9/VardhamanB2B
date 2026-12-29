@@ -20,7 +20,15 @@ const homeTabPaths = <String>[
   '/dtm',
   '/bulk',
   '/open',
+  // Side menu > Reports > Status Report.
+  statusReportPath,
 ];
+
+/// Status Report page, opened from the side menu (Reports).
+const statusReportPath = '/status-report';
+
+/// Index of [statusReportPath] in [homeTabPaths].
+const statusReportIndex = 5;
 
 /// The old Paid page, now the Paid tab of `/open`.
 const _paidPath = '/paid';
@@ -128,8 +136,9 @@ String? _redirect(BuildContext context, GoRouterState state) {
       ? Get.find<HomeController>().rxNavRailIndex.value
       : 0;
 
-  // A payment return saved before Paid moved can still say 5 (Paid).
-  return navRailIndex < homeTabPaths.length
+  // A payment return saved before Paid moved can still say 5 (Paid), now
+  // the Status Report's index: payments come back to Invoices.
+  return navRailIndex < 5
       ? homeTabPaths[navRailIndex]
       : homeTabPaths[4];
 }

@@ -18,6 +18,7 @@ import 'package:vardhman_b2b/api/labdip_feedback.dart';
 import 'package:vardhman_b2b/api/labdip_table_row.dart';
 import 'package:vardhman_b2b/api/order_detail_line.dart';
 import 'package:vardhman_b2b/api/order_header_line.dart';
+import 'package:vardhman_b2b/api/order_inquiry_line.dart';
 import 'package:vardhman_b2b/api/order_summary.dart';
 import 'package:vardhman_b2b/api/sampling_feedback.dart';
 import 'package:vardhman_b2b/api/sampling_table_row.dart';
@@ -1732,6 +1733,93 @@ class Api {
 
   /// Null when JDE could not be reached or refused the request, so a failed
   /// reload is not mistaken for a customer without orders.
+  /// Header menu > Status Report: the order lines of [orderType] ordered
+  /// from [fromDate] to [toDate] (ORCH_55_ORDER_INQUIRY_REPORT_B2B, dates
+  /// MM/dd/yyyy) for the customer [customerCode] (Sold-To) and its
+  /// [businessUnit] (branch plant). [lines] is null and [error] says why
+  /// when no list came.
+  static Future<({List<OrderInquiryLine>? lines, String? error})>
+      fetchOrderInquiryReport({
+    required String orderType,
+    required DateTime fromDate,
+    required DateTime toDate,
+    required String customerCode,
+    required String businessUnit,
+  }) async {
+    final request = {
+      "customer_code": customerCode,
+      "business_unit": businessUnit,
+      "order_type": orderType,
+      "from_date": OrderInquiryLine.jdeDate.format(fromDate),
+      "to_date": OrderInquiryLine.jdeDate.format(toDate),
+    };
+
+    // debugPrint, not log(): log() never reaches the browser console.
+    debugPrint('[STATUS REPORT] request: ${jsonEncode(request)}');
+
+    try {
+      final response = await _dio.post(
+        '/orchestrator/ORCH_55_ORDER_INQUIRY_REPORT_B2B',
+        data: request,
+      );
+
+      var data = response.data;
+
+      if (data is String && data.trim().isNotEmpty) {
+        try {
+          data = jsonDecode(data);
+        } catch (_) {}
+      }
+
+      // The lines come as the reply itself, or as the one list inside it.
+      final List? rows = data is List
+          ? data
+          : data is Map
+              ? data.values.whereType<List>().firstOrNull
+              : null;
+
+      debugPrint('[STATUS REPORT] response ${response.statusCode}: '
+          '${rows == null ? data : '${rows.length} lines'}');
+
+      if (response.statusCode == 200 && rows != null) {
+        final lines = <OrderInquiryLine>[];
+
+        for (final row in rows) {
+          // One malformed row must not drop every line after it.
+          try {
+            lines.add(
+              OrderInquiryLine.fromJson(Map<String, dynamic>.from(row as Map)),
+            );
+          } catch (e) {
+            debugPrint('[STATUS REPORT] skipped a line - $e');
+          }
+        }
+
+        return (lines: lines, error: null);
+      }
+
+      // A reply with no rows at all is an empty report, not an error.
+      if (response.statusCode == 200 &&
+          (data == null || (data is Map && data.isEmpty) || data == '')) {
+        return (lines: <OrderInquiryLine>[], error: null);
+      }
+
+      return (
+        lines: null,
+        error: 'The report could not be loaded (error '
+            '${response.statusCode}). Please try again.',
+      );
+    } catch (e) {
+      debugPrint('[STATUS REPORT] error - $e');
+
+      return (
+        lines: null,
+        error: 'The report could not be loaded. Please check your '
+            'connection and try again.',
+      );
+    }
+  }
+
   static Future<List<OrderHeaderLine>?> fetchOrders({
     required String soldToNumber,
     DateTime? fromDate,
