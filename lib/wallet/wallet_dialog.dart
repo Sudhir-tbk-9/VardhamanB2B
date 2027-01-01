@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:vardhman_b2b/app/theme_variants.dart';
 import 'package:vardhman_b2b/common/breakpoints.dart';
+import 'package:vardhman_b2b/common/date_range_popover.dart';
 import 'package:vardhman_b2b/common/liquid_glass.dart';
 import 'package:vardhman_b2b/common/secondary_button.dart';
 import 'package:vardhman_b2b/common/thread_loader.dart';
 import 'package:vardhman_b2b/constants.dart';
+import 'package:vardhman_b2b/orders/order_list_filters.dart';
 import 'package:vardhman_b2b/wallet/pay2corp_config.dart';
 import 'package:vardhman_b2b/wallet/pay2corp_parse.dart';
 import 'package:vardhman_b2b/wallet/pay2corp_service.dart';
@@ -620,8 +622,9 @@ class _StatementTab extends StatefulWidget {
 class _StatementTabState extends State<_StatementTab>
     with AutomaticKeepAliveClientMixin {
   late DateTimeRange _range = DateTimeRange(
-    start:
-        DateUtils.dateOnly(DateTime.now()).subtract(const Duration(days: 30)),
+    start: DateUtils.dateOnly(
+      OrderDateRange.lastThirtyDays.startDate(DateTime.now()),
+    ),
     end: DateUtils.dateOnly(DateTime.now()),
   );
 
@@ -664,15 +667,16 @@ class _StatementTabState extends State<_StatementTab>
     });
   }
 
-  Future<void> _pickRange() async {
-    final picked = await showDateRangePicker(
+  /// [context]: of the date button, which the calendar opens under.
+  Future<void> _pickRange(BuildContext context) async {
+    final picked = await showDateRangePopover(
       context: context,
       firstDate: DateTime(2020),
       lastDate: DateTime.now(),
-      initialDateRange: _range,
+      initialRange: _range,
     );
 
-    if (picked == null || !mounted) return;
+    if (picked == null || picked == _range || !mounted) return;
 
     _range = picked;
 
@@ -696,19 +700,21 @@ class _StatementTabState extends State<_StatementTab>
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
               Flexible(
-                child: OutlinedButton.icon(
-                  onPressed: _loading ? null : _pickRange,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: VardhmanColors.darkGrey,
-                    iconColor: VardhmanColors.red,
-                    minimumSize: const Size(0, 44),
-                    side: const BorderSide(color: Color(0x33000000)),
-                  ),
-                  icon: const Icon(Icons.date_range, size: 18),
-                  label: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      '${format.format(_range.start)} - ${format.format(_range.end)}',
+                child: Builder(
+                  builder: (context) => OutlinedButton.icon(
+                    onPressed: _loading ? null : () => _pickRange(context),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: VardhmanColors.darkGrey,
+                      iconColor: VardhmanColors.red,
+                      minimumSize: const Size(0, 44),
+                      side: const BorderSide(color: Color(0x33000000)),
+                    ),
+                    icon: const Icon(Icons.date_range, size: 18),
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '${format.format(_range.start)} - ${format.format(_range.end)}',
+                      ),
                     ),
                   ),
                 ),
