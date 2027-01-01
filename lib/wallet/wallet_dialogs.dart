@@ -21,6 +21,7 @@ class WalletDialogFrame extends StatelessWidget {
     this.canClose = true,
     this.onClose,
     this.maxWidth = 560,
+    this.isGlass = false,
   });
 
   final IconData icon;
@@ -37,78 +38,147 @@ class WalletDialogFrame extends StatelessWidget {
 
   final double maxWidth;
 
+  /// The theme's picture and gradient behind the whole dialog, not only its
+  /// header, for a [child] made of glass.
+  final bool isGlass;
+
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final theme = ThemeVariants.current;
 
-    return AdaptiveDialog(
-      backgroundColor: Colors.white,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            ThemeBackdrop(
-              variant: theme,
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-                child: Row(
-                  children: <Widget>[
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: theme.primaryFill(),
-                      ),
-                      child: Icon(icon, color: Colors.white, size: 20),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            title,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          if (subtitle != null)
-                            Text(
-                              subtitle!,
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 12,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    if (canClose)
-                      IconButton(
-                        tooltip: 'Close',
-                        onPressed: onClose ?? () => Navigator.of(context).pop(),
-                        icon: const Icon(Icons.close, color: Colors.white),
-                      )
-                    else
-                      // As tall as the cross: the header keeps its height.
-                      const SizedBox(height: 48),
-                  ],
+    // Theme.of: rebuilt with the new look when the theme is switched.
+    Theme.of(context);
+
+    final header = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+      child: Row(
+        children: <Widget>[
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: theme.primaryFill(),
+            ),
+            child: Icon(icon, color: Colors.white, size: 20),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  title,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
+                if (subtitle != null)
+                  Text(
+                    subtitle!,
+                    style: TextStyle(
+                      color: isGlass ? Colors.white : Colors.white70,
+                      fontSize: 12,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (canClose)
+            IconButton(
+              tooltip: 'Close',
+              onPressed: onClose ?? () => Navigator.of(context).pop(),
+              icon: const Icon(Icons.close, color: Colors.white),
+            )
+          else
+            // As tall as the cross: the header keeps its height.
+            const SizedBox(height: 48),
+        ],
+      ),
+    );
+
+    Widget backdrop(Widget child) => ThemeBackdrop(
+          variant: theme,
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          child: child,
+        );
+
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        if (isGlass)
+          // Shaded, so that the title reads on a bright picture too.
+          DecoratedBox(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: [0, .75, 1],
+                colors: [Colors.black54, Colors.black45, Colors.transparent],
               ),
             ),
-            Flexible(child: child),
-          ],
-        ),
+            child: header,
+          )
+        else
+          backdrop(header),
+        Flexible(child: child),
+      ],
+    );
+
+    return AdaptiveDialog(
+      backgroundColor: isGlass ? theme.accent : Colors.white,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(isGlass ? 24 : 16),
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: isGlass
+            ? backdrop(
+                Stack(
+                  children: <Widget>[
+                    const Positioned.fill(child: _Lights()),
+                    content,
+                  ],
+                ),
+              )
+            : content,
+      ),
+    );
+  }
+}
+
+/// Soft lights in the theme's button colours over its backdrop, so that the
+/// glass has something to bend.
+class _Lights extends StatelessWidget {
+  const _Lights();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ThemeVariants.current.primaryGradient;
+
+    Widget light(Alignment center, Color color) => DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: center,
+              radius: .75,
+              colors: [color.withValues(alpha: .5), color.withValues(alpha: 0)],
+            ),
+          ),
+        );
+
+    return RepaintBoundary(
+      child: Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          light(const Alignment(-.8, -.7), colors.first),
+          light(const Alignment(.9, .5), colors.last),
+        ],
       ),
     );
   }

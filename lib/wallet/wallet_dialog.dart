@@ -1,6 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:vardhman_b2b/app/theme_variants.dart';
+import 'package:vardhman_b2b/common/breakpoints.dart';
+import 'package:vardhman_b2b/common/liquid_glass.dart';
 import 'package:vardhman_b2b/common/secondary_button.dart';
 import 'package:vardhman_b2b/common/thread_loader.dart';
 import 'package:vardhman_b2b/constants.dart';
@@ -11,11 +15,33 @@ import 'package:vardhman_b2b/wallet/wallet_dialogs.dart';
 import 'package:vardhman_b2b/wallet/wallet_refund_flow.dart';
 import 'package:vardhman_b2b/wallet/wallet_topup.dart';
 
+/// What the Wallet screen reads from the bank, apart from the screen so that
+/// it can be tested without it.
+class WalletApi {
+  const WalletApi();
+
+  Future<({double? balance, String? error})> balance() =>
+      Pay2CorpService.balanceOrError();
+
+  Future<({String? code, String? error})> activation() =>
+      Pay2CorpService.activationStatus();
+
+  Future<({List<Map<String, Object?>>? rows, String? error})> statement({
+    required String apiReqFor,
+    required DateTime from,
+    required DateTime to,
+  }) =>
+      Pay2CorpService.statement(apiReqFor: apiReqFor, from: from, to: to);
+}
+
 /// The Pay2Corp wallet (side menu > Wallet): balance with refresh, Top Up,
 /// Transfer to Bank, and the Statement and Top Up details for a date range
-/// (last 30 days at first).
+/// (last 30 days at first). Glass panes over the active theme's picture and
+/// gradient; the statement on a nearly white one, to stay easy to read.
 class WalletDialog extends StatefulWidget {
-  const WalletDialog({super.key});
+  const WalletDialog({super.key, this.api = const WalletApi()});
+
+  final WalletApi api;
 
   @override
   State<WalletDialog> createState() => _WalletDialogState();
@@ -48,8 +74,8 @@ class _WalletDialogState extends State<WalletDialog> {
     });
 
     final (balance, activation) = await (
-      Pay2CorpService.balanceOrError(),
-      Pay2CorpService.activationStatus(),
+      widget.api.balance(),
+      widget.api.activation(),
     ).wait;
 
     if (!mounted) return;
@@ -67,108 +93,181 @@ class _WalletDialogState extends State<WalletDialog> {
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
 
+    final isCompact = context.isCompact;
+
+    final gap = isCompact ? 12.0 : 16.0;
+
     return WalletDialogFrame(
       icon: Icons.account_balance_wallet,
       title: 'Wallet',
       subtitle: 'PID ${Pay2CorpConfig.pidUserCode}',
-      maxWidth: 980,
+      maxWidth: 1040,
+      isGlass: true,
       child: SizedBox(
-        height: size.height * .8,
-        child: DefaultTabController(
-          length: 2,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final balanceCard = _BalanceCard(
-                      balance: _balance,
-                      isLoading: _balanceLoading,
-                      isFailed: _balanceFailed,
-                      error: _balanceError,
-                      activation: _activation,
-                      onRefresh: _refreshBalance,
-                    );
+        // All the height there is, up to a comfortable table.
+        height: isCompact ? double.infinity : math.min(size.height, 760),
+        // One blur shared by every pane.
+        child: BackdropGroup(
+          child: DefaultTabController(
+            length: 2,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(gap, 4, gap, gap),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: gap,
+                children: <Widget>[
+                  _top(gap),
+                  const _GlassTabs(['Statement', 'Top Up details']),
+                  Expanded(
+                    child: LiquidGlass(
+                      colors: const [Color(0xF2FFFFFF), Color(0xE6FFFFFF)],
+                      child: TabBarView(
+                        children: <Widget>[
+                          _StatementTab(
+                            api: widget.api,
+                            apiReqFor: 'getPIDStatement',
+                            columns: _statementColumns,
+                          ),
+                          _StatementTab(
+                            api: widget.api,
+                            apiReqFor: 'getTopUpDetails',
+                            columns: _topUpColumns,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
-                    final actions = Column(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
+  /// The balance with the actions beside it, or under it on a phone.
+  Widget _top(double gap) {
+    final balanceCard = _BalanceCard(
+      balance: _balance,
+      isLoading: _balanceLoading,
+      isFailed: _balanceFailed,
+      error: _balanceError,
+      activation: _activation,
+      onRefresh: _refreshBalance,
+    );
+
+    List<Widget> actions({required bool isSmall}) => [
+          _ActionTile(
+            icon: Icons.add_card,
+            title: 'Top Up',
+            subtitle: 'Add money from the bank page',
+            isSmall: isSmall,
+            onTap: startWalletTopUp,
+          ),
+          if (Pay2CorpConfig.isWalletRefundEnabled)
+            _ActionTile(
+              icon: Icons.account_balance,
+              title: 'Transfer to Bank',
+              subtitle: 'Send balance to your bank account',
+              isSmall: isSmall,
+              onTap: () async {
+                final moved = await transferWalletToBank();
+
+                if (moved && mounted) _refreshBalance();
+              },
+            ),
+        ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) => constraints.maxWidth < 640
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: gap,
+              children: <Widget>[
+                balanceCard,
+                Row(
+                  spacing: gap,
+                  children: <Widget>[
+                    for (final action in actions(isSmall: true))
+                      Expanded(child: action),
+                  ],
+                ),
+              ],
+            )
+          : IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: gap,
+                children: <Widget>[
+                  Expanded(flex: 3, child: balanceCard),
+                  Expanded(
+                    flex: 2,
+                    child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       spacing: 10,
                       children: <Widget>[
-                        _ActionTile(
-                          icon: Icons.add_card,
-                          title: 'Top Up',
-                          subtitle: 'Add money from the bank page',
-                          onTap: startWalletTopUp,
-                        ),
-                        if (Pay2CorpConfig.isWalletRefundEnabled)
-                          _ActionTile(
-                            icon: Icons.account_balance,
-                            title: 'Transfer to Bank',
-                            subtitle: 'Send balance to your bank account',
-                            onTap: () async {
-                              final moved = await transferWalletToBank();
-
-                              if (moved) _refreshBalance();
-                            },
-                          ),
+                        for (final action in actions(isSmall: false))
+                          Expanded(child: action),
                       ],
-                    );
-
-                    if (constraints.maxWidth < 640) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: 12,
-                        children: <Widget>[balanceCard, actions],
-                      );
-                    }
-
-                    return IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: 16,
-                        children: <Widget>[
-                          Expanded(flex: 3, child: balanceCard),
-                          Expanded(flex: 2, child: actions),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ),
-              TabBar(
-                labelColor: VardhmanColors.red,
-                indicatorColor: VardhmanColors.red,
-                unselectedLabelColor: VardhmanColors.darkGrey,
-                tabs: const <Tab>[
-                  Tab(text: 'Statement'),
-                  Tab(text: 'Top Up details'),
+                    ),
+                  ),
                 ],
               ),
-              Expanded(
-                child: TabBarView(
-                  children: <Widget>[
-                    _StatementTab(
-                      apiReqFor: 'getPIDStatement',
-                      columns: _statementColumns,
-                    ),
-                    _StatementTab(
-                      apiReqFor: 'getTopUpDetails',
-                      columns: _topUpColumns,
-                    ),
-                  ],
-                ),
+            ),
+    );
+  }
+}
+
+/// Statement / Top Up details as a glass pill with a sliding white thumb.
+class _GlassTabs extends StatelessWidget {
+  const _GlassTabs(this.labels);
+
+  final List<String> labels;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 380),
+        child: LiquidGlass(
+          radius: 24,
+          colors: _clearGlass,
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: TabBar(
+              dividerColor: Colors.transparent,
+              indicatorSize: TabBarIndicatorSize.tab,
+              indicator: BoxDecoration(
+                color: const Color(0xF2FFFFFF),
+                borderRadius: BorderRadius.circular(20),
               ),
-            ],
+              splashBorderRadius: BorderRadius.circular(20),
+              labelColor: VardhmanColors.darkGrey,
+              unselectedLabelColor: Colors.white,
+              labelStyle: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+              unselectedLabelStyle: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+              labelPadding: const EdgeInsets.symmetric(horizontal: 8),
+              tabs: [
+                for (final label in labels) Tab(height: 40, text: label),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 }
+
+/// Glass for white text: darkened enough to read on every theme's picture.
+const _clearGlass = [Color(0x33000000), Color(0x4D000000)];
 
 class _BalanceCard extends StatelessWidget {
   const _BalanceCard({
@@ -196,19 +295,13 @@ class _BalanceCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = ThemeVariants.current;
 
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        gradient: theme.primaryFill(),
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: theme.primary.withValues(alpha: .3),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
+    return LiquidGlass(
+      radius: 24,
+      colors: [
+        // The theme's button gradient, deepened so that white reads on it.
+        for (final color in theme.primaryGradient)
+          Color.lerp(color, Colors.black, .45)!.withValues(alpha: .62),
+      ],
       child: Stack(
         children: <Widget>[
           // A large faint wallet in the corner, as on a bank card.
@@ -223,14 +316,16 @@ class _BalanceCard extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 8, 16),
-            child: _balanceContent(),
+            child: _balanceContent(context),
           ),
         ],
       ),
     );
   }
 
-  Widget _balanceContent() {
+  Widget _balanceContent(BuildContext context) {
+    final hasNoMotion = MediaQuery.disableAnimationsOf(context);
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -238,67 +333,112 @@ class _BalanceCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Text(
-                'WALLET BALANCE  ·  PID ${Pay2CorpConfig.pidUserCode}',
-                style: const TextStyle(
-                  color: Colors.white70,
-                  fontSize: 11,
+              const Text(
+                'WALLET BALANCE',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
                   letterSpacing: .8,
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              const SizedBox(height: 8),
-              if (isLoading)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 14),
-                  child: SizedBox(
-                    width: 160,
-                    child: LinearProgressIndicator(
-                      color: Colors.white,
-                      backgroundColor: Colors.white24,
-                    ),
-                  ),
-                )
-              else
-                Text(
-                  isFailed
-                      ? 'Unable to fetch wallet balance'
-                      : rupees(balance ?? 0),
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: isFailed ? 15 : 32,
-                    fontWeight: FontWeight.bold,
-                  ),
+              const SizedBox(height: 6),
+              AnimatedSwitcher(
+                duration: Duration(milliseconds: hasNoMotion ? 0 : 300),
+                layoutBuilder: (current, previous) => Stack(
+                  alignment: Alignment.centerLeft,
+                  children: [...previous, if (current != null) current],
                 ),
-              if (isFailed && error != null) ...[
-                const SizedBox(height: 4),
-                Text(
-                  error!,
-                  style: const TextStyle(color: Colors.white70, fontSize: 12),
-                ),
-              ],
-              const SizedBox(height: 12),
-              if (!isLoading) _ActivationChip(activation: activation),
+                child: isLoading
+                    ? const SizedBox(
+                        key: ValueKey('loading'),
+                        height: 46,
+                        width: 160,
+                        child: Center(
+                          child: LinearProgressIndicator(
+                            color: Colors.white,
+                            backgroundColor: Colors.white24,
+                            semanticsLabel: 'Loading the balance',
+                          ),
+                        ),
+                      )
+                    : SizedBox(
+                        key: ValueKey(isFailed ? 'failed' : balance),
+                        // As tall as while loading: nothing jumps.
+                        height: isFailed ? null : 46,
+                        child: isFailed
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                spacing: 4,
+                                children: <Widget>[
+                                  const Text(
+                                    'Unable to fetch wallet balance',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  if (error != null)
+                                    Text(
+                                      error!,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                ],
+                              )
+                            : FittedBox(
+                                // A large balance shrinks, never wraps.
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  rupees(balance ?? 0),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 36,
+                                    fontWeight: FontWeight.bold,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                      ),
+              ),
+              const SizedBox(height: 10),
+              // Room kept while loading.
+              Visibility.maintain(
+                visible: !isLoading,
+                child: _ActivationChip(activation: activation),
+              ),
             ],
           ),
         ),
         IconButton(
           tooltip: 'Refresh balance and status',
           onPressed: isLoading ? null : onRefresh,
-          icon: const Icon(Icons.refresh, color: Colors.white),
+          style: IconButton.styleFrom(
+            foregroundColor: Colors.white,
+            disabledForegroundColor: Colors.white38,
+          ),
+          icon: const Icon(Icons.refresh),
         ),
       ],
     );
   }
 }
 
-/// A Wallet action: icon, title and a line on what it does.
+/// A Wallet action on glass: icon, title and a line on what it does.
+/// [isSmall]: two side by side on a phone, without that line.
 class _ActionTile extends StatelessWidget {
   const _ActionTile({
     required this.icon,
     required this.title,
     required this.subtitle,
     required this.onTap,
+    this.isSmall = false,
   });
 
   final IconData icon;
@@ -307,33 +447,33 @@ class _ActionTile extends StatelessWidget {
 
   final String subtitle;
 
+  final bool isSmall;
+
   final Future<void> Function() onTap;
 
   @override
   Widget build(BuildContext context) {
-    final primary = ThemeVariants.current.primary;
-
-    return Material(
-      color: Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: Color(0xFFE6E6E6)),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
+    return Semantics(
+      button: true,
+      child: LiquidGlass(
+        colors: _clearGlass,
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          padding: EdgeInsets.symmetric(
+            horizontal: isSmall ? 10 : 16,
+            vertical: 10,
+          ),
           child: Row(
-            spacing: 12,
+            spacing: isSmall ? 8 : 14,
             children: <Widget>[
               Container(
-                padding: const EdgeInsets.all(10),
+                padding: EdgeInsets.all(isSmall ? 8 : 10),
                 decoration: BoxDecoration(
-                  color: primary.withValues(alpha: .1),
+                  gradient: ThemeVariants.current.primaryFill(),
                   shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white38),
                 ),
-                child: Icon(icon, color: primary, size: 22),
+                child: Icon(icon, color: Colors.white, size: isSmall ? 18 : 22),
               ),
               Expanded(
                 child: Column(
@@ -342,22 +482,25 @@ class _ActionTile extends StatelessWidget {
                   children: <Widget>[
                     Text(
                       title,
-                      style: const TextStyle(
-                        fontSize: 14,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: isSmall ? 13 : 15,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    Text(
-                      subtitle,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: VardhmanColors.darkGrey,
+                    if (!isSmall)
+                      Text(
+                        subtitle,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Colors.white,
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
-              Icon(Icons.chevron_right, color: VardhmanColors.darkGrey),
+              if (!isSmall)
+                const Icon(Icons.chevron_right, color: Colors.white),
             ],
           ),
         ),
@@ -387,10 +530,11 @@ class _ActivationChip extends StatelessWidget {
     };
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: .18),
+        color: Colors.black26,
         borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white24),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -443,7 +587,7 @@ final List<_Column> _statementColumns = <_Column>[
         ? _amount(row, 'withdrawals')
         : ''
   ),
-  ('Balance', 2, (row) => _amount(row, 'pidBalance')),
+  ('Balance', 3, (row) => _amount(row, 'pidBalance')),
   ('Merchant Txn ID', 3, (row) => _text(row, 'merchantTxnId')),
   ('UTR', 3, (row) => _text(row, 'utrNumber')),
   ('Remarks', 3, (row) => _text(row, 'remarks')),
@@ -457,7 +601,13 @@ final List<_Column> _topUpColumns = <_Column>[
 
 /// Statement or Top Up details for a date range picked by the user.
 class _StatementTab extends StatefulWidget {
-  const _StatementTab({required this.apiReqFor, required this.columns});
+  const _StatementTab({
+    required this.api,
+    required this.apiReqFor,
+    required this.columns,
+  });
+
+  final WalletApi api;
 
   final String apiReqFor;
 
@@ -497,7 +647,7 @@ class _StatementTabState extends State<_StatementTab>
       _error = null;
     });
 
-    final result = await Pay2CorpService.statement(
+    final result = await widget.api.statement(
       apiReqFor: widget.apiReqFor,
       from: _range.start,
       to: _range.end,
@@ -522,7 +672,7 @@ class _StatementTabState extends State<_StatementTab>
       initialDateRange: _range,
     );
 
-    if (picked == null) return;
+    if (picked == null || !mounted) return;
 
     _range = picked;
 
@@ -541,14 +691,26 @@ class _StatementTabState extends State<_StatementTab>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
           child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
-              OutlinedButton.icon(
-                onPressed: _loading ? null : _pickRange,
-                icon: const Icon(Icons.date_range, size: 18),
-                label: Text(
-                  '${format.format(_range.start)} - ${format.format(_range.end)}',
+              Flexible(
+                child: OutlinedButton.icon(
+                  onPressed: _loading ? null : _pickRange,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: VardhmanColors.darkGrey,
+                    iconColor: VardhmanColors.red,
+                    minimumSize: const Size(0, 44),
+                    side: const BorderSide(color: Color(0x33000000)),
+                  ),
+                  icon: const Icon(Icons.date_range, size: 18),
+                  label: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      '${format.format(_range.start)} - ${format.format(_range.end)}',
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
@@ -567,7 +729,7 @@ class _StatementTabState extends State<_StatementTab>
                   ? _EmptyState(
                       icon: Icons.cloud_off,
                       text: _error!,
-                      color: VardhmanColors.red,
+                      color: VardhmanColors.error,
                       onRetry: _load,
                     )
                   : rows.isEmpty
@@ -575,12 +737,23 @@ class _StatementTabState extends State<_StatementTab>
                           icon: Icons.receipt_long,
                           text: 'No entries for these dates',
                         )
-                      : _Table(columns: widget.columns, rows: rows),
+                      : context.isCompact
+                          ? _Cards(columns: widget.columns, rows: rows)
+                          : _Table(columns: widget.columns, rows: rows),
         ),
       ],
     );
   }
 }
+
+/// Columns with money: right-aligned, digits under each other.
+const _moneyColumns = {'Credit', 'Debit', 'Balance', 'Amount'};
+
+Color? _moneyColor(String column) => switch (column) {
+      'Credit' => VardhmanColors.green,
+      'Debit' => VardhmanColors.error,
+      _ => null,
+    };
 
 class _Table extends StatelessWidget {
   const _Table({required this.columns, required this.rows});
@@ -591,35 +764,29 @@ class _Table extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Color? colorOf(String column, bool isHeader) {
-      if (isHeader) return VardhmanColors.darkGrey;
-      if (column == 'Credit') return VardhmanColors.green;
-      if (column == 'Debit') return VardhmanColors.red;
-
-      return null;
-    }
-
-    Widget line(List<String> texts, {bool isHeader = false, int index = 0}) {
-      return Container(
-        color: isHeader || index.isEven ? null : const Color(0xFFFAFAFA),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+    Widget line(List<String> texts, {bool isHeader = false}) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 8,
+          spacing: 20,
           children: <Widget>[
-            for (var i = 0; i < columns.length; i++)
+            for (final (index, (title, flex, _)) in columns.indexed)
               Expanded(
-                flex: columns[i].$2,
+                flex: flex,
                 child: SelectableText(
-                  texts[i],
+                  texts[index],
+                  textAlign: _moneyColumns.contains(title)
+                      ? TextAlign.right
+                      : TextAlign.left,
                   style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: isHeader ||
-                            columns[i].$1 == 'Credit' ||
-                            columns[i].$1 == 'Debit'
+                    fontSize: 12.5,
+                    fontWeight: isHeader || _moneyColumns.contains(title)
                         ? FontWeight.w600
                         : FontWeight.normal,
-                    color: colorOf(columns[i].$1, isHeader),
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color:
+                        isHeader ? VardhmanColors.darkGrey : _moneyColor(title),
                   ),
                 ),
               ),
@@ -633,12 +800,12 @@ class _Table extends StatelessWidget {
       builder: (context, constraints) => SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: SizedBox(
-          width: constraints.maxWidth < 900 ? 900 : constraints.maxWidth,
+          width: math.max(960, constraints.maxWidth),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               ColoredBox(
-                color: VardhmanColors.dividerGrey,
+                color: VardhmanColors.dividerGrey.withValues(alpha: .7),
                 child: line(
                   [for (final column in columns) column.$1],
                   isHeader: true,
@@ -647,16 +814,104 @@ class _Table extends StatelessWidget {
               Expanded(
                 child: ListView.separated(
                   itemCount: rows.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  separatorBuilder: (_, __) =>
+                      const Divider(height: 1, color: Color(0x14000000)),
                   itemBuilder: (context, index) => line(
                     [for (final column in columns) column.$3(rows[index])],
-                    index: index,
                   ),
                 ),
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The table on a phone: one entry under the other, with everything the
+/// table shows and no sideways scrolling.
+class _Cards extends StatelessWidget {
+  const _Cards({required this.columns, required this.rows});
+
+  final List<_Column> columns;
+
+  final List<Map<String, Object?>> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      itemCount: rows.length,
+      separatorBuilder: (_, __) =>
+          const Divider(height: 1, color: Color(0x1F000000)),
+      itemBuilder: (context, index) => _card(rows[index]),
+    );
+  }
+
+  Widget _card(Map<String, Object?> row) {
+    final texts = {
+      for (final (title, _, text) in columns)
+        if (text(row).isNotEmpty) title: text(row),
+    };
+
+    // The amount and the kind of entry on top, the rest below.
+    final amountOf =
+        ['Credit', 'Debit', 'Amount'].where(texts.containsKey).firstOrNull;
+
+    final amount = texts.remove(amountOf);
+
+    final type = texts.remove('Type') ?? amountOf ?? '';
+
+    final dateTime = texts.remove('Date time') ?? '';
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 4,
+        children: <Widget>[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 12,
+            children: <Widget>[
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      type,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(dateTime, style: const TextStyle(fontSize: 12)),
+                  ],
+                ),
+              ),
+              if (amount != null)
+                Text(
+                  // Not by colour alone.
+                  switch (amountOf) {
+                    'Credit' => '+ $amount',
+                    'Debit' => '− $amount',
+                    _ => amount,
+                  },
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: _moneyColor(amountOf!),
+                  ),
+                ),
+            ],
+          ),
+          for (final MapEntry(key: title, value: text) in texts.entries)
+            SelectableText(
+              '$title: $text',
+              style: const TextStyle(fontSize: 12, color: Color(0xFF4B5563)),
+            ),
+        ],
       ),
     );
   }
