@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:vardhman_b2b/app/theme_variants.dart';
+import 'package:vardhman_b2b/common/focusable_tap.dart';
 import 'package:vardhman_b2b/common/thread_loader.dart';
 import 'package:vardhman_b2b/constants.dart';
 
@@ -19,6 +20,13 @@ class PrimaryButton extends StatefulWidget {
   /// buttons side by side apart. Null: the theme's primary.
   final Color? fillColor;
 
+  /// 48 px high with its content centred, for a phone's full-width button.
+  final bool isLarge;
+
+  final FocusNode? focusNode;
+
+  final bool autofocus;
+
   const PrimaryButton({
     super.key,
     this.iconData,
@@ -27,6 +35,9 @@ class PrimaryButton extends StatefulWidget {
     this.wait = false,
     this.isBusy = false,
     this.fillColor,
+    this.isLarge = false,
+    this.focusNode,
+    this.autofocus = false,
   });
 
   @override
@@ -51,7 +62,10 @@ class _PrimaryButtonState extends State<PrimaryButton> {
     // colour (a dark fill hid the loader).
     final isWhite = isSpinning && widget.onPressed != null;
 
-    return GestureDetector(
+    return FocusableTap(
+      isEnabled: widget.onPressed != null,
+      focusNode: widget.focusNode,
+      autofocus: widget.autofocus,
       onTap: isSpinning
           ? null
           : () async {
@@ -80,6 +94,7 @@ class _PrimaryButtonState extends State<PrimaryButton> {
               }
             },
       child: Container(
+        height: widget.isLarge ? 48 : null,
         padding: const EdgeInsets.symmetric(
           horizontal: 12,
           vertical: 8,
@@ -105,6 +120,9 @@ class _PrimaryButtonState extends State<PrimaryButton> {
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: widget.isLarge
+              ? MainAxisAlignment.center
+              : MainAxisAlignment.start,
           children: [
             isSpinning
                 ? const SmallThreadLoader(height: 16)

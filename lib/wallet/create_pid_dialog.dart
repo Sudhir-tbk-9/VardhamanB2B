@@ -1,75 +1,299 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:vardhman_b2b/api/api.dart';
+import 'package:intl/intl.dart';
+import 'package:vardhman_b2b/common/breakpoints.dart';
 import 'package:vardhman_b2b/common/primary_button.dart';
 import 'package:vardhman_b2b/common/secondary_button.dart';
 import 'package:vardhman_b2b/common/upper_case_text_formatter.dart';
 import 'package:vardhman_b2b/constants.dart';
 import 'package:vardhman_b2b/user/user_controller.dart';
-import 'package:vardhman_b2b/wallet/pay2corp_config.dart';
+import 'package:vardhman_b2b/wallet/create_pid_api.dart';
+import 'package:vardhman_b2b/wallet/create_pid_widgets.dart';
 import 'package:vardhman_b2b/wallet/pay2corp_parse.dart';
 import 'package:vardhman_b2b/wallet/pay2corp_service.dart';
 import 'package:vardhman_b2b/wallet/wallet_dialogs.dart';
-import 'package:intl/intl.dart';
-
-/// Characters the bank takes in a name or an address line.
-const _nameChars = r'a-zA-Z0-9 .,/\-_';
-
-/// [value] with every character outside [allowed] as a space, spaces
-/// collapsed, cut to [maxLength]: auto-filled JDE data as the bank takes it.
-String sanitizePidText(String? value, String allowed, int maxLength) {
-  final text = (value ?? '')
-      .replaceAll(RegExp('[^$allowed]'), ' ')
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .trim();
-
-  return text.length > maxLength ? text.substring(0, maxLength).trim() : text;
-}
 
 /// Side menu > Create PID (guide section 3): registers a customer as a
-/// payer with the bank. The User Code is searched and verified in JDE first
-/// (name, company, email, mobile and address filled in), then the form goes
-/// to the bank (`registerPayer`) and, once the bank made the PID, to JDE
+/// payer with the bank, one step at a time in one dialog. The User Code is
+/// verified in JDE first (name, company, email, mobile and address filled
+/// in), then details, bank account and a review. The form goes to the bank
+/// (`registerPayer`) and, once the bank made the PID, to JDE
 /// (ORCH_55_REGISTER_PAYER_PID). A failed JDE save can be retried without
 /// calling the bank again.
 class CreatePidDialog extends StatefulWidget {
-  const CreatePidDialog({super.key});
+  const CreatePidDialog({super.key, this.api = const CreatePidApi()});
+
+  final CreatePidApi api;
 
   @override
   State<CreatePidDialog> createState() => _CreatePidDialogState();
 }
 
+enum _Phase { form, registering, saving, outcome }
+
+/// A text field of the form and the rules the bank has for it.
+class _PidField {
+  _PidField(
+    this.label, {
+    required this.icon,
+    required this.maxLength,
+    this.missing,
+    this.formatter,
+    this.allowed,
+    this.upperCase = false,
+    this.helper,
+    this.keyboardType,
+    this.check,
+  });
+
+  final controller = TextEditingController();
+
+  final String label;
+
+  final IconData icon;
+
+  final int maxLength;
+
+  /// Error when empty; null for a field that may be.
+  final String? missing;
+
+  /// Cleans up what is typed or pasted, after [allowed].
+  final TextInputFormatter? formatter;
+
+  bool get isRequired => missing != null;
+
+  /// Left at least once: what is in it is checked from then on.
+  bool isVisited = false;
+
+  /// The focus of the field on the page shown. A page sliding out keeps the
+  /// one it had, so each page shown gets a new one.
+  FocusNode focusNode = FocusNode();
+
+  /// Characters taken, as the inside of a RegExp set.
+  final String? allowed;
+
+  final bool upperCase;
+
+  final String? helper;
+
+  final TextInputType? keyboardType;
+
+  final String? Function(String text)? check;
+
+  String get text =>
+      upperCase ? controller.text.trim().toUpperCase() : controller.text.trim();
+
+  String? get error => text.isEmpty ? missing : check?.call(text);
+}
+
+/// Digits only; 91, +91 or 0 before a 10-digit number dropped, so that a
+/// pasted "+91 98000 00000" is not cut to its first 10 digits.
+class _MobileFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final number = RegExp(r'^(?:(?:00)?91|0)(\d{10})$')
+        .firstMatch(newValue.text)
+        ?.group(1);
+
+    return number == null
+        ? newValue
+        : TextEditingValue(
+            text: number,
+            selection: TextSelection.collapsed(offset: number.length),
+          );
+  }
+}
+
 class _CreatePidDialogState extends State<CreatePidDialog> {
-  final _formKey = GlobalKey<FormState>();
+  static const List<PidStep> _steps = [
+    (
+      title: 'Customer',
+      hint: 'Verify the User Code',
+      icon: Icons.person_search_outlined
+    ),
+    (
+      title: 'Details',
+      hint: 'Contact and address',
+      icon: Icons.contact_mail_outlined
+    ),
+    (
+      title: 'Bank account',
+      hint: 'Bank, IFSC and account',
+      icon: Icons.account_balance_outlined
+    ),
+    (
+      title: 'Review',
+      hint: 'Check and create',
+      icon: Icons.fact_check_outlined
+    ),
+  ];
+
+  /// From this width the steps are a panel at the side.
+  static const double _wideWidth = 760;
 
   final _userCode = TextEditingController();
-  final _userName = TextEditingController();
-  final _address1 = TextEditingController();
-  final _address2 = TextEditingController();
-  final _address3 = TextEditingController();
-  final _email = TextEditingController();
-  final _mobile = TextEditingController();
-  final _bankName = TextEditingController();
-  final _ifsc = TextEditingController();
-  final _account = TextEditingController();
+
+  final _userName = _PidField(
+    'User Name',
+    missing: 'Enter the customer\'s name',
+    icon: Icons.person_outline,
+    maxLength: 100,
+    allowed: pidNameChars,
+  );
+
+  final _email = _PidField(
+    'Email ID',
+    missing: 'Enter the email',
+    icon: Icons.mail_outline,
+    maxLength: 100,
+    keyboardType: TextInputType.emailAddress,
+    check: (text) =>
+        GetUtils.isEmail(text) ? null : 'Enter an email like name@company.com',
+  );
+
+  final _mobile = _PidField(
+    'Mobile No',
+    missing: 'Enter the mobile number',
+    helper: '10 digits, without +91',
+    icon: Icons.phone_android,
+    // Room for 0091; more than 10 digits is an error, never cut.
+    maxLength: 14,
+    formatter: _MobileFormatter(),
+    allowed: '0-9',
+    keyboardType: TextInputType.phone,
+    check: (text) => text.length == 10
+        ? null
+        : 'Enter 10 digits, you entered ${text.length}',
+  );
+
+  final _address1 = _PidField(
+    'Address Line 1',
+    missing: 'Enter the address, or NA',
+    icon: Icons.home_outlined,
+    maxLength: 200,
+    allowed: pidNameChars,
+    helper: 'Enter NA if not available',
+  );
+
+  final _address2 = _PidField(
+    'Address Line 2',
+    icon: Icons.signpost_outlined,
+    maxLength: 200,
+    allowed: pidNameChars,
+  );
+
+  final _address3 = _PidField(
+    'Address Line 3',
+    icon: Icons.location_city_outlined,
+    maxLength: 200,
+    allowed: pidNameChars,
+  );
+
+  final _bankName = _PidField(
+    'Bank Name',
+    missing: 'Enter the bank name',
+    icon: Icons.account_balance_outlined,
+    maxLength: 50,
+    allowed: r'a-zA-Z0-9 \-',
+    upperCase: true,
+  );
+
+  final _ifsc = _PidField(
+    'IFSC Code',
+    missing: 'Enter the IFSC code',
+    icon: Icons.qr_code_2,
+    maxLength: 11,
+    allowed: 'a-zA-Z0-9',
+    upperCase: true,
+    helper: 'Like HDFC0001234',
+    check: (text) => text.length == 11
+        ? null
+        : 'IFSC has 11 characters, you entered ${text.length}',
+  );
+
+  final _account = _PidField(
+    'Bank Account No',
+    missing: 'Enter the account number',
+    helper: 'Digits only, no spaces',
+    icon: Icons.credit_card,
+    maxLength: 30,
+    allowed: '0-9',
+    keyboardType: TextInputType.number,
+  );
+
+  late final _detailFields = [
+    _userName,
+    _email,
+    _mobile,
+    _address1,
+    _address2,
+    _address3,
+  ];
+
+  late final _bankFields = [_bankName, _ifsc, _account];
+
+  late final _fields = [..._detailFields, ..._bankFields];
+
+  FocusNode _userCodeNode = FocusNode();
+
+  /// Nodes of pages left, disposed with the dialog.
+  final _oldNodes = <FocusNode>[];
+
+  /// The Continue button of the first step: focused once verified.
+  final _continueNode = FocusNode();
+
+  /// The page itself, for one without a field to start in: keys work, and
+  /// Enter does nothing by surprise.
+  final _pageNode = FocusNode(skipTraversal: true);
+
+  /// The User Code the form opened with.
+  String _initialCode = '';
+
+  /// The "Discard this PID?" question is open.
+  bool _isAsking = false;
+
+  late final StreamSubscription<void> _leaveWarning;
 
   DateTime? _dob;
 
-  /// The User Code JDE confirmed; null until searched.
-  String? _verifiedCode;
+  bool _isDobFocused = false;
 
-  String? _companyCode;
+  /// The customer JDE confirmed; null until searched.
+  PidCustomer? _customer;
 
   String? _searchError;
 
   bool _searching = false;
 
-  bool _submitting = false;
+  _Phase _phase = _Phase.form;
+
+  int _step = 0;
+
+  /// Whether the last move was to a later step: the way the steps slide.
+  bool _isForward = true;
+
+  /// Steps left with Continue while a field was wrong: their errors show.
+  final _checkedSteps = <int>{};
+
+  PidOutcome? _outcome;
+
+  /// Saves the PID the bank made in JDE; kept for Retry save.
+  Future<bool> Function()? _saveInJde;
 
   bool get _isVerified =>
-      _verifiedCode != null && _verifiedCode == _userCode.text.trim();
+      _customer != null && _customer!.code == _userCode.text.trim();
+
+  /// Something would be lost by closing now.
+  bool get _hasInput =>
+      _customer != null || _userCode.text.trim() != _initialCode;
+
+  bool get _isBusy => _phase == _Phase.registering || _phase == _Phase.saving;
 
   @override
   void initState() {
@@ -81,48 +305,130 @@ class _CreatePidDialogState extends State<CreatePidDialog> {
         .soldToNumber
         .replaceAll(RegExp(r'\D'), '');
 
-    _userCode.text = soldTo.length > 13 ? soldTo.substring(0, 13) : soldTo;
+    _initialCode = soldTo.length > 13 ? soldTo.substring(0, 13) : soldTo;
+    _userCode.text = _initialCode;
+
+    for (final field in _fields) {
+      _watchFocus(field);
+    }
+
+    _leaveWarning = listenBeforeLeaving(
+      when: () => switch (_phase) {
+        _Phase.form => _hasInput,
+        // A PID not in JDE yet is only on this screen.
+        _Phase.outcome => _outcome?.kind == WalletResultKind.pending,
+        // The calls warn themselves.
+        _ => false,
+      },
+    );
   }
 
   @override
   void dispose() {
-    for (final controller in [
-      _userCode,
-      _userName,
-      _address1,
-      _address2,
-      _address3,
-      _email,
-      _mobile,
-      _bankName,
-      _ifsc,
-      _account,
+    unawaited(_leaveWarning.cancel());
+
+    _userCode.dispose();
+
+    for (final field in _fields) {
+      field.controller.dispose();
+      field.focusNode.dispose();
+    }
+
+    for (final node in [
+      ..._oldNodes,
+      _userCodeNode,
+      _continueNode,
+      _pageNode,
     ]) {
-      controller.dispose();
+      node.dispose();
     }
 
     super.dispose();
   }
 
-  /// Every field below the User Code back to empty, verification reset.
+  /// Marks [field] visited once it is left.
+  void _watchFocus(_PidField field) {
+    final node = field.focusNode;
+
+    node.addListener(() {
+      if (mounted && !node.hasFocus && !field.isVisited) {
+        setState(() => field.isVisited = true);
+      }
+    });
+  }
+
+  /// New focus nodes for the page about to be shown.
+  void _renewNodes() {
+    _oldNodes.add(_userCodeNode);
+    _userCodeNode = FocusNode();
+
+    for (final field in _fields) {
+      _oldNodes.add(field.focusNode);
+      field.focusNode = FocusNode();
+      _watchFocus(field);
+    }
+  }
+
+  /// Focuses [node] once the page with it is built, scrolled into view.
+  void _focusNext(FocusNode node) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || node.context == null) return;
+
+      // A text field scrolls itself into view when it takes the focus, so
+      // only one that already had it needs help.
+      final hadFocus = node.hasPrimaryFocus;
+
+      node.requestFocus();
+
+      if (hadFocus && node != _pageNode) {
+        Scrollable.ensureVisible(
+          node.context!,
+          alignment: .3,
+          duration: pidMotion(context, 200),
+        );
+      }
+    });
+  }
+
+  _PidField? _firstWrong(int step) => switch (step) {
+        1 => _detailFields,
+        2 => _bankFields,
+        _ => const <_PidField>[],
+      }
+          .where((field) => field.error != null)
+          .firstOrNull;
+
+  /// Esc, the cross, a tap outside or Back: closes, after asking when
+  /// something would be lost.
+  Future<void> _close() async {
+    if (_phase != _Phase.form || _isAsking) return;
+
+    if (_hasInput) {
+      _isAsking = true;
+
+      final isDiscarded = await showDialog<bool>(
+        context: context,
+        builder: (context) => const _DiscardDialog(),
+      );
+
+      _isAsking = false;
+
+      if (isDiscarded != true || !mounted) return;
+    }
+
+    Navigator.of(context).pop();
+  }
+
+  /// Every field after the User Code back to empty, verification reset.
   void _resetVerification() {
-    for (final controller in [
-      _userName,
-      _address1,
-      _address2,
-      _address3,
-      _email,
-      _mobile,
-      _bankName,
-      _ifsc,
-      _account,
-    ]) {
-      controller.clear();
+    for (final field in _fields) {
+      field.controller.clear();
+      field.isVisited = false;
     }
 
     _dob = null;
-    _verifiedCode = null;
-    _companyCode = null;
+    _customer = null;
+    _checkedSteps.clear();
   }
 
   Future<void> _search() async {
@@ -136,190 +442,177 @@ class _CreatePidDialogState extends State<CreatePidDialog> {
       _resetVerification();
     });
 
-    final response = await Api.postOrchestrator(
-      Pay2CorpConfig.validateUserOrchestrator,
-      {'Address_number': code},
+    final (:customer, :error) = await widget.api.findCustomer(code);
+
+    if (!mounted) return;
+
+    setState(() {
+      _searching = false;
+      _searchError = error;
+
+      if (customer == null) return;
+
+      _customer = customer;
+      _userName.controller.text = customer.name;
+      _email.controller.text = customer.email;
+      _mobile.controller.text = customer.mobile;
+      _address1.controller.text = customer.address1;
+      _address2.controller.text = customer.address2;
+      _address3.controller.text = customer.address3;
+    });
+
+    _focusNext(customer == null ? _userCodeNode : _continueNode);
+  }
+
+  bool _isStepValid(int step) => switch (step) {
+        0 => _isVerified,
+        1 => _detailFields.every((field) => field.error == null),
+        2 => _bankFields.every((field) => field.error == null),
+        _ => true,
+      };
+
+  void _goTo(int step) {
+    setState(() {
+      _renewNodes();
+      _isForward = step > _step;
+      _step = step;
+    });
+
+    _focusPage();
+  }
+
+  /// Starts the step shown in its first wrong field if it was checked, or
+  /// its first field. Not on a phone, where the keyboard would cover the
+  /// page before it is read.
+  void _focusPage() {
+    final wrong = _checkedSteps.contains(_step) ? _firstWrong(_step) : null;
+
+    _focusNext(
+      wrong != null
+          ? wrong.focusNode
+          : context.isCompact
+              ? _pageNode
+              : switch (_step) {
+                  0 => _userCodeNode,
+                  1 => _userName.focusNode,
+                  2 => _bankName.focusNode,
+                  // Not on Create PID: one more Enter would send it.
+                  _ => _pageNode,
+                },
     );
+  }
 
-    final data = asMap(response?.data);
+  Future<void> _continue() async {
+    if (_phase != _Phase.form || _step >= _steps.length - 1) return;
 
-    String? error;
-    Map<String, Object?>? user;
+    if (!_isStepValid(_step)) {
+      setState(() => _checkedSteps.add(_step));
 
-    if (response?.statusCode != 200 ||
-        clean(data?['jde__status']) != 'SUCCESS') {
-      error = 'Could not verify the user. Please search again.';
-    } else {
-      final details = data?['userDetails'];
+      final wrong = _firstWrong(_step);
 
-      user =
-          details is List && details.isNotEmpty ? asMap(details.first) : null;
-
-      if (clean(data?['status']) != 'SUCCESS' || user == null) {
-        error = 'No user exists with this User Code';
-      }
-    }
-
-    if (error != null || user == null) {
-      if (!mounted) return;
-
-      setState(() {
-        _searching = false;
-        _searchError = error;
-      });
+      if (wrong != null) _focusNext(wrong.focusNode);
 
       return;
     }
 
-    // fetchBillingAddress saves the zone (AC01) of the address it reads:
-    // keep the logged-in user's.
-    final prefs = Get.find<SharedPreferences>();
-    final zone = prefs.getString('rxZoneAC01');
+    _goTo(_step + 1);
+  }
 
-    final (userData, address) = await (
-      Api.fetchUserData(code),
-      Api.fetchBillingAddress(code),
-    ).wait.catchError((_) => (null, null));
-
-    if (zone != null) {
-      await prefs.setString('rxZoneAC01', zone);
-    }
-
-    if (!mounted || _userCode.text.trim() != code) return;
-
+  void _showOutcome(PidOutcome outcome) {
     setState(() {
-      _searching = false;
-      _verifiedCode = code;
-
-      _userName.text =
-          sanitizePidText('${user!['Alpha Name'] ?? ''}', _nameChars, 100);
-
-      _companyCode = clean(user['Business Unit']) ??
-          clean(userData?.companyCode.present == true
-              ? userData!.companyCode.value
-              : null);
-
-      _email.text = _firstEmail(
-        userData?.email.present == true ? userData!.email.value : null,
-      );
-
-      _mobile.text = _firstMobile(
-        userData?.mobileNumber.present == true
-            ? userData!.mobileNumber.value
-            : null,
-      );
-
-      if (address != null) {
-        _address1.text = sanitizePidText(address.addressLine1, _nameChars, 200);
-        _address2.text = sanitizePidText(
-          [address.addressLine2, address.addressLine3, address.addressLine4]
-              .where((line) => line.trim().isNotEmpty)
-              .join(', '),
-          _nameChars,
-          200,
-        );
-        _address3.text = sanitizePidText(
-          [address.city, address.state, address.postalCode]
-              .where((line) => line.trim().isNotEmpty)
-              .join(', '),
-          _nameChars,
-          200,
-        );
-      }
+      _isForward = true;
+      _outcome = outcome;
+      _phase = _Phase.outcome;
     });
-  }
 
-  /// The first valid email of a list separated by , ; or spaces.
-  static String _firstEmail(String? emails) {
-    for (final email in (emails ?? '').split(RegExp(r'[,;\s]+'))) {
-      if (email.length <= 100 && GetUtils.isEmail(email)) return email;
-    }
-
-    return '';
-  }
-
-  /// The first number of a list, as 10 digits (91 or 0 prefix dropped).
-  static String _firstMobile(String? mobiles) {
-    final first = (mobiles ?? '').split(RegExp(r'[,;/]')).first;
-
-    var digits = first.replaceAll(RegExp(r'\D'), '');
-
-    if (digits.length == 12 && digits.startsWith('91')) {
-      digits = digits.substring(2);
-    } else if (digits.length == 11 && digits.startsWith('0')) {
-      digits = digits.substring(1);
-    }
-
-    return digits.length == 10 ? digits : '';
+    _focusNext(_pageNode);
   }
 
   Future<void> _submit() async {
-    if (_submitting || !_isVerified) return;
+    if (_phase != _Phase.form || !_isVerified) return;
 
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    // Never to the bank with a wrong field, whatever step it is on.
+    for (final step in [1, 2]) {
+      if (!_isStepValid(step)) {
+        _checkedSteps.add(step);
+        _goTo(step);
 
-    setState(() => _submitting = true);
+        return;
+      }
+    }
 
-    final userCode = _verifiedCode!;
+    final customer = _customer!;
+    final userCode = customer.code;
+    final bankName = _bankName.text;
+    final account = _account.text;
 
     final message = <String, Object?>{
       'user-code': userCode,
-      'user-name': _userName.text.trim(),
-      'address-line1': _address1.text.trim(),
-      'address-line2': _address2.text.trim(),
-      'address-line3': _address3.text.trim(),
-      'email-id': _email.text.trim(),
-      'mobile-no': _mobile.text.trim(),
-      'user-bank-name': _bankName.text.trim().toUpperCase(),
-      'user-ifsc-code': _ifsc.text.trim().toUpperCase(),
-      'user-bank-account': _account.text.trim(),
+      'user-name': _userName.text,
+      'address-line1': _address1.text,
+      'address-line2': _address2.text,
+      'address-line3': _address3.text,
+      'email-id': _email.text,
+      'mobile-no': _mobile.text,
+      'user-bank-name': bankName,
+      'user-ifsc-code': _ifsc.text,
+      'user-bank-account': account,
       'request-date-time': bankDateTime(),
       'user-dob': _dob == null ? '' : bankDate(_dob!),
     }..removeWhere((_, value) => '$value'.isEmpty);
 
-    final reply = await whileMoneyMoves(
-      'Creating the PID with the bank...',
-      () => Pay2CorpService.call('registerPayer', message, logId: userCode),
-    );
+    setState(() {
+      _isForward = true;
+      _phase = _Phase.registering;
+    });
+
+    Pay2CorpReply? reply;
+
+    try {
+      reply = await warnBeforeLeaving(
+        () => widget.api.register(message, userCode: userCode),
+      );
+    } catch (_) {
+      // The bank may have made the PID: shown as not confirmed below.
+    }
 
     if (!mounted) return;
 
-    setState(() => _submitting = false);
-
-    if (reply.isBankError) {
+    if (reply != null && reply.isBankError) {
       // Clear refusal: the form stays as it is, to fix and try again.
-      await showWalletResult(
-        kind: WalletResultKind.failed,
-        title: 'PID not created',
-        message: reply.errorMessage ?? 'The bank did not create the PID.',
+      _showOutcome(
+        PidOutcome(
+          kind: WalletResultKind.failed,
+          title: 'PID not created',
+          message: reply.errorMessage ?? 'The bank did not create the PID.',
+        ),
       );
 
       return;
     }
 
-    final result = reply.message;
+    final result = reply?.message;
     final pid = clean(result?['pid']);
 
-    if (!reply.isBankSuccess || pid == null) {
-      setState(_resetVerification);
+    if (reply == null || !reply.isBankSuccess || pid == null) {
+      _resetVerification();
 
-      await showWalletResult(
-        kind: WalletResultKind.unknown,
-        title: 'Status not confirmed',
-        message: 'We could not read the bank response. The PID may or may '
-            'not have been created. Please check before trying again.',
+      _showOutcome(
+        const PidOutcome(
+          kind: WalletResultKind.unknown,
+          title: 'Status not confirmed',
+          message: 'We could not read the bank response. The PID may or may '
+              'not have been created. Please check before trying again.',
+        ),
       );
 
       return;
     }
 
-    final bankName = _bankName.text.trim().toUpperCase();
-    final account = _account.text.trim();
     final remarks = clean(result?['remarks']) ?? '';
-    final companyCode = _companyCode ?? '';
 
-    Future<bool> saveInJde() => _saveInJde(
-          companyCode: companyCode,
+    _saveInJde = () => widget.api.saveInJde(
+          companyCode: customer.companyCode ?? '',
           userCode: userCode,
           pid: pid,
           bankName: bankName,
@@ -327,52 +620,44 @@ class _CreatePidDialogState extends State<CreatePidDialog> {
           remarks: remarks,
         );
 
-    var saved = await whileMoneyMoves('Saving the PID in JDE...', saveInJde);
-
-    if (!mounted) return;
-
-    setState(_resetVerification);
-
-    final facts = {
-      'PID': pid,
+    await _save(pid, {
       'User Code': clean(result?['user-code']) ?? userCode,
       'Status': _pidStatus(clean(result?['status'])),
       if (remarks.isNotEmpty) 'Remarks': remarks,
       if (clean(result?['response-date-time']) != null)
         'Date': clean(result?['response-date-time'])!,
-    };
+    });
+  }
 
-    // Retry save calls JDE again only, never the bank.
-    while (true) {
-      var retry = false;
+  /// Saves [pid] in JDE and shows how it went; Retry save calls it again,
+  /// never the bank.
+  Future<void> _save(String pid, Map<String, String> facts) async {
+    setState(() => _phase = _Phase.saving);
 
-      await showWalletResult(
-        kind: saved ? WalletResultKind.success : WalletResultKind.pending,
-        title: 'PID created',
-        facts: {
-          ...facts,
-          'JDE': saved
-              ? 'Saved in JDE'
-              : 'Not saved in JDE. Please retry, or share the PID with '
-                  'Vardhman.',
-        },
-        extra: saved
-            ? null
-            : (context) => SecondaryButton(
-                  text: 'Retry save',
-                  iconData: Icons.refresh,
-                  onPressed: () async {
-                    retry = true;
+    var saved = false;
 
-                    Navigator.of(context).pop();
-                  },
-                ),
-      );
-
-      if (!retry) break;
-
-      saved = await whileMoneyMoves('Saving the PID in JDE...', saveInJde);
+    try {
+      saved = await warnBeforeLeaving(_saveInJde!);
+    } catch (_) {
+      // Shown as not saved, with Retry save.
     }
+
+    if (!mounted) return;
+
+    _resetVerification();
+
+    _showOutcome(
+      PidOutcome(
+        kind: saved ? WalletResultKind.success : WalletResultKind.pending,
+        title: saved ? 'PID created' : 'PID created, not saved in JDE',
+        message: saved
+            ? 'The customer is registered with the bank and saved in JDE.'
+            : 'The bank created the PID, but JDE did not save it. Please '
+                'retry, or share the PID with Vardhman.',
+        pid: pid,
+        facts: facts,
+      ),
+    );
   }
 
   static String _pidStatus(String? code) => switch (code) {
@@ -383,49 +668,22 @@ class _CreatePidDialogState extends State<CreatePidDialog> {
         _ => code ?? '',
       };
 
-  Future<bool> _saveInJde({
-    required String companyCode,
-    required String userCode,
-    required String pid,
-    required String bankName,
-    required String account,
-    required String remarks,
-  }) async {
-    final userName =
-        Get.find<UserController>(tag: 'userController').rxUserDetail.value.name;
+  /// Back to an empty first step, for another customer.
+  void _startOver() {
+    setState(() {
+      _resetVerification();
+      _renewNodes();
+      _userCode.clear();
+      _initialCode = '';
+      _searchError = null;
+      _saveInJde = null;
+      _outcome = null;
+      _isForward = false;
+      _step = 0;
+      _phase = _Phase.form;
+    });
 
-    final response = await Api.postOrchestrator(
-      Pay2CorpConfig.savePidOrchestrator,
-      {
-        'Company_Code': companyCode,
-        'Customer_Code': userCode,
-        'PID_No': pid,
-        'Bank_Name': bankName,
-        'Bank_Account_Number': account,
-        'PID_Date_Effective_To': jdeDate(_oneYearOn(DateTime.now())),
-        'remark': remarks,
-        'PID_Created_By': userName,
-        'PID_Last_Modified_By': userName,
-      },
-    );
-
-    final data = asMap(response?.data);
-    final status = clean(data?['status']);
-
-    return response?.statusCode == 200 &&
-        clean(data?['jde__status']) == 'SUCCESS' &&
-        (status == null || status == 'SUCCESS');
-  }
-
-  /// Same day next year; 29 Feb becomes 28 Feb.
-  static DateTime _oneYearOn(DateTime date) {
-    final year = date.year + 1;
-
-    final isLeap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
-
-    final day = date.month == 2 && date.day == 29 && !isLeap ? 28 : date.day;
-
-    return DateTime(year, date.month, day);
+    _focusPage();
   }
 
   Future<void> _pickDob() async {
@@ -438,41 +696,539 @@ class _CreatePidDialogState extends State<CreatePidDialog> {
       initialDate: _dob ?? DateTime(now.year - 30, now.month, now.day),
     );
 
-    if (picked != null) setState(() => _dob = picked);
+    if (picked != null && mounted) setState(() => _dob = picked);
   }
 
-  Widget _field(
-    TextEditingController controller,
-    String label, {
-    required IconData icon,
-    bool required = true,
-    int? maxLength,
-    String? allowed,
-    bool upperCase = false,
-    String? helper,
-    String? Function(String text)? check,
-  }) {
+  @override
+  Widget build(BuildContext context) {
+    final isCompact = context.isCompact;
+
+    // On a phone the keyboard leaves little room: the steps make way.
+    final isKeyboardOpen =
+        isCompact && MediaQuery.viewInsetsOf(context).bottom > 0;
+
+    return PopScope(
+      // With something to lose, _close asks first. An outcome closes with
+      // its own buttons, so it is not missed.
+      canPop: _phase == _Phase.form && !_hasInput,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _close();
+      },
+      child: PidReveal(
+        child: WalletDialogFrame(
+          icon: Icons.badge,
+          title: 'Create PID',
+          subtitle: 'Register a customer as a payer with the bank',
+          canClose: _phase == _Phase.form,
+          onClose: _close,
+          maxWidth: 940,
+          // One height for every step: the dialog does not jump.
+          child: SizedBox(
+            height: isCompact ? double.infinity : 640,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final isWide = constraints.maxWidth >= _wideWidth;
+
+                final stepper = PidStepper(
+                  steps: _steps,
+                  current: _outcome?.pid != null ? _steps.length : _step,
+                  isVertical: isWide,
+                  onTap: _phase == _Phase.form ? _goTo : null,
+                );
+
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    if (isWide) stepper,
+                    Expanded(
+                      key: const ValueKey('main'),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          if (!isWide && !isKeyboardOpen) stepper,
+                          Expanded(
+                            key: const ValueKey('page'),
+                            child: _animatedPage(context),
+                          ),
+                          // Always in view, under the scrolling page.
+                          if (!_isBusy) _footer(constraints.maxWidth),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The current page; it slides in from the side it lies on while the one
+  /// before leaves the other way.
+  Widget _animatedPage(BuildContext context) {
+    final key = ValueKey(
+      switch (_phase) {
+        _Phase.form => 'step$_step',
+        // One page for both, so that its ticks animate.
+        _Phase.registering || _Phase.saving => 'progress',
+        _Phase.outcome => 'outcome',
+      },
+    );
+
+    return Focus(
+      focusNode: _pageNode,
+      child: ClipRect(
+        child: AnimatedSwitcher(
+          duration: pidMotion(context, 340),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          // Every page fills the space, so short ones start at the top.
+          layoutBuilder: (current, previous) => Stack(
+            fit: StackFit.expand,
+            children: [...previous, if (current != null) current],
+          ),
+          transitionBuilder: (child, animation) {
+            final isComingIn = child.key == key;
+
+            return IgnorePointer(
+              ignoring: !isComingIn,
+              child: ExcludeFocus(
+                excluding: !isComingIn,
+                child: FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: Tween(
+                      begin: Offset(isComingIn == _isForward ? .12 : -.12, 0),
+                      end: Offset.zero,
+                    ).animate(animation),
+                    child: child,
+                  ),
+                ),
+              ),
+            );
+          },
+          child: KeyedSubtree(
+            key: key,
+            child: switch (_phase) {
+              _Phase.form => _stepPage(),
+              _Phase.registering => const PidProgressView(isSaving: false),
+              _Phase.saving => const PidProgressView(isSaving: true),
+              _Phase.outcome => PidOutcomeView(_outcome!),
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _footer(double width) {
+    final outcome = _outcome;
+    final isCompact = context.isCompact;
+
+    final hint = _footerHint(width);
+
+    final Widget content;
+
+    if (_phase == _Phase.outcome && outcome != null) {
+      final buttons = _outcomeButtons(outcome, isLarge: isCompact);
+
+      content = isCompact
+          ? Column(
+              key: const ValueKey('outcome'),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 8,
+              // The main button on top.
+              children: buttons.reversed.toList(),
+            )
+          : Row(
+              key: const ValueKey('outcome'),
+              mainAxisAlignment: MainAxisAlignment.end,
+              spacing: 10,
+              children: buttons,
+            );
+    } else {
+      final back = _step == 0
+          ? null
+          : SecondaryButton(
+              text: 'Back',
+              iconData: Icons.arrow_back,
+              isLarge: isCompact,
+              onPressed: () async => _goTo(_step - 1),
+            );
+
+      final next = _step < _steps.length - 1
+          ? PrimaryButton(
+              text: 'Continue',
+              iconData: Icons.arrow_forward,
+              isLarge: isCompact,
+              focusNode: _step == 0 ? _continueNode : null,
+              onPressed: _step == 0 && !_isVerified ? null : _continue,
+            )
+          : PrimaryButton(
+              text: 'Create PID',
+              iconData: Icons.done,
+              isLarge: isCompact,
+              onPressed: _submit,
+            );
+
+      content = isCompact
+          ? Column(
+              key: ValueKey('step$_step'),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 8,
+              children: <Widget>[
+                if (hint != null) hint,
+                Row(
+                  spacing: 10,
+                  children: <Widget>[
+                    if (back != null) back,
+                    Expanded(child: next),
+                  ],
+                ),
+              ],
+            )
+          : Row(
+              key: ValueKey('step$_step'),
+              spacing: 12,
+              children: <Widget>[
+                if (back != null) back,
+                Expanded(child: hint ?? const SizedBox()),
+                next,
+              ],
+            );
+    }
+
+    return Container(
+      padding: isCompact
+          ? const EdgeInsets.fromLTRB(16, 10, 16, 10)
+          : const EdgeInsets.fromLTRB(20, 12, 20, 14),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: Color(0xFFE6E8EB))),
+      ),
+      child: content,
+    );
+  }
+
+  Widget? _footerHint(double width) {
+    final hasErrors = _checkedSteps.contains(_step) && !_isStepValid(_step);
+
+    final text = hasErrors
+        ? 'Check the marked fields'
+        : width < 480
+            ? null
+            : switch (_step) {
+                0 => _isVerified ? null : 'Verify the User Code to continue',
+                3 => null,
+                _ => '* Required',
+              };
+
+    if (text == null) return null;
+
+    return Semantics(
+      liveRegion: hasErrors,
+      child: Text(
+        text,
+        textAlign: TextAlign.end,
+        style: TextStyle(
+          fontSize: 12,
+          color: hasErrors ? VardhmanColors.error : const Color(0xFF6B7280),
+        ),
+      ),
+    );
+  }
+
+  /// The main button last.
+  List<Widget> _outcomeButtons(PidOutcome outcome, {required bool isLarge}) {
+    Future<void> close() async => Navigator.of(context).pop();
+
+    return switch (outcome.kind) {
+      WalletResultKind.failed => [
+          SecondaryButton(text: 'Close', isLarge: isLarge, onPressed: close),
+          PrimaryButton(
+            text: 'Edit and try again',
+            iconData: Icons.edit_outlined,
+            isLarge: isLarge,
+            onPressed: () async {
+              setState(() {
+                _isForward = false;
+                _outcome = null;
+                _phase = _Phase.form;
+              });
+
+              _focusPage();
+            },
+          ),
+        ],
+      WalletResultKind.pending => [
+          SecondaryButton(text: 'Done', isLarge: isLarge, onPressed: close),
+          PrimaryButton(
+            text: 'Retry save',
+            iconData: Icons.refresh,
+            isLarge: isLarge,
+            onPressed: () => _save(outcome.pid!, outcome.facts),
+          ),
+        ],
+      WalletResultKind.success => [
+          SecondaryButton(
+            text: 'Create another',
+            iconData: Icons.add,
+            isLarge: isLarge,
+            onPressed: () async => _startOver(),
+          ),
+          PrimaryButton(
+            text: 'Done',
+            iconData: Icons.done,
+            isLarge: isLarge,
+            onPressed: close,
+          ),
+        ],
+      WalletResultKind.unknown => [
+          PrimaryButton(text: 'Close', isLarge: isLarge, onPressed: close),
+        ],
+    };
+  }
+
+  Widget _stepPage() {
+    final (title, subtitle, children) = switch (_step) {
+      0 => (
+          'Find the customer',
+          'Enter the User Code. The name, contact and address are filled in '
+              'from JDE.',
+          _customerStep(),
+        ),
+      1 => (
+          'Customer details',
+          'Check what came from JDE and add what is missing.',
+          _detailsStep(),
+        ),
+      2 => (
+          'Bank account',
+          'The account to register with this PID.',
+          _bankStep(),
+        ),
+      _ => (
+          'Review',
+          'Check everything before it goes to the bank.',
+          _reviewStep(),
+        ),
+    };
+
+    return SingleChildScrollView(
+      padding: EdgeInsets.all(context.isCompact ? 16 : 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text(
+            title,
+            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            subtitle,
+            style: const TextStyle(fontSize: 13, color: Color(0xFF555D67)),
+          ),
+          const SizedBox(height: 20),
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _customerStep() {
+    final customer = _customer;
+
+    final address = [_address1.text, _address2.text, _address3.text]
+        .where((line) => line.isNotEmpty)
+        .join(', ');
+
+    return [
+      _userCodeField(),
+      const SizedBox(height: 16),
+      AnimatedSwitcher(
+        duration: pidMotion(context, 300),
+        layoutBuilder: (current, previous) => Stack(
+          alignment: Alignment.topCenter,
+          children: [...previous, if (current != null) current],
+        ),
+        child: _searching
+            ? const _CustomerSkeleton()
+            : _isVerified && customer != null
+                ? PidReveal(
+                    key: ValueKey(customer.code),
+                    child: PidCustomerCard(
+                      name: customer.name,
+                      code: customer.code,
+                      details: [
+                        if (customer.companyCode != null)
+                          (
+                            Icons.business_outlined,
+                            'Company ${customer.companyCode}'
+                          ),
+                        if (customer.email.isNotEmpty)
+                          (Icons.mail_outline, customer.email),
+                        if (customer.mobile.isNotEmpty)
+                          (Icons.phone_android, customer.mobile),
+                        if (address.isNotEmpty)
+                          (Icons.location_on_outlined, address),
+                      ],
+                    ),
+                  )
+                : _searchError != null
+                    ? PidNote(
+                        key: const ValueKey('error'),
+                        icon: Icons.error_outline,
+                        text: _searchError!,
+                        color: VardhmanColors.error,
+                      )
+                    : const SizedBox(width: double.infinity),
+      ),
+    ];
+  }
+
+  List<Widget> _detailsStep() {
+    return [
+      PidCard(
+        icon: Icons.person_outline,
+        title: 'Contact',
+        child: Column(
+          spacing: 16,
+          children: <Widget>[
+            _pair(_field(_userName), _dobField()),
+            _pair(_field(_email), _field(_mobile)),
+          ],
+        ),
+      ),
+      const SizedBox(height: 16),
+      PidCard(
+        icon: Icons.location_on_outlined,
+        title: 'Address',
+        child: Column(
+          spacing: 16,
+          children: <Widget>[
+            _field(_address1),
+            _pair(_field(_address2), _field(_address3, isLast: true)),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _bankStep() {
+    return [
+      PidCard(
+        icon: Icons.account_balance_outlined,
+        title: 'Account',
+        child: Column(
+          spacing: 16,
+          children: <Widget>[
+            _field(_bankName),
+            _pair(
+              _field(_ifsc),
+              _field(_account, isLast: true),
+              secondFlex: 3,
+            ),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _reviewStep() {
+    final address = [_address1.text, _address2.text, _address3.text]
+        .where((line) => line.isNotEmpty)
+        .join('\n');
+
+    return [
+      PidCard(
+        icon: Icons.person_outline,
+        title: 'Customer',
+        onEdit: () => _goTo(1),
+        child: PidFacts({
+          'User Code': _customer?.code ?? '',
+          'User Name': _userName.text,
+          'Email ID': _email.text,
+          'Mobile No': _mobile.text,
+          'Date of Birth':
+              _dob == null ? '' : DateFormat('dd/MM/yyyy').format(_dob!),
+          'Address': address,
+        }),
+      ),
+      const SizedBox(height: 16),
+      PidCard(
+        icon: Icons.account_balance_outlined,
+        title: 'Bank account',
+        onEdit: () => _goTo(2),
+        child: PidFacts({
+          'Bank Name': _bankName.text,
+          'IFSC Code': _ifsc.text,
+          'Account No': _account.text,
+        }),
+      ),
+      const SizedBox(height: 16),
+      PidNote(
+        icon: Icons.info_outline,
+        text: 'Create PID registers the customer with the bank, then saves '
+            'the PID in JDE.',
+        color: VardhmanColors.red,
+      ),
+    ];
+  }
+
+  /// Fields side by side on a wide page, one under the other on a phone;
+  /// [secondFlex]: how much wider the second is, the first being 2.
+  static Widget _pair(Widget first, Widget second, {int secondFlex = 2}) {
+    return LayoutBuilder(
+      builder: (context, constraints) => constraints.maxWidth < 480
+          ? Column(spacing: 16, children: <Widget>[first, second])
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 16,
+              children: <Widget>[
+                Expanded(flex: 2, child: first),
+                Expanded(flex: secondFlex, child: second),
+              ],
+            ),
+    );
+  }
+
+  /// [isLast]: Enter goes on to the next step instead of the next field.
+  Widget _field(_PidField field, {bool isLast = false}) {
+    final isChecked = _checkedSteps.contains(_step);
+
     return TextFormField(
-      controller: controller,
-      enabled: _isVerified && !_submitting,
-      maxLength: maxLength,
+      controller: field.controller,
+      focusNode: field.focusNode,
+      maxLength: field.maxLength,
+      // Brings the error or helper under the field into view with it.
+      scrollPadding: const EdgeInsets.fromLTRB(20, 48, 20, 72),
+      keyboardType: field.keyboardType,
+      textInputAction: isLast ? TextInputAction.done : TextInputAction.next,
+      // Without this the field gives its focus away after Enter, also when
+      // it is the one to correct.
+      onEditingComplete: isLast ? _continue : null,
+      // Updates the footer once the last wrong field is right.
+      onChanged: isChecked ? (_) => setState(() {}) : null,
+      // An error goes as soon as it is corrected.
+      autovalidateMode: AutovalidateMode.always,
       inputFormatters: [
-        if (allowed != null)
-          FilteringTextInputFormatter.allow(RegExp('[$allowed]')),
-        if (upperCase) UpperCaseTextFormatter(),
+        if (field.allowed != null)
+          FilteringTextInputFormatter.allow(RegExp('[${field.allowed}]')),
+        if (field.upperCase) UpperCaseTextFormatter(),
+        if (field.formatter != null) field.formatter!,
       ],
       decoration: _decoration(
-        required ? '$label *' : label,
-        icon: icon,
-        helper: helper,
+        field.isRequired ? '${field.label} *' : field.label,
+        icon: field.icon,
+        helper: field.helper,
       ),
-      validator: (value) {
-        final text = value?.trim() ?? '';
-
-        if (text.isEmpty) return required ? 'Required' : null;
-
-        return check?.call(text);
-      },
+      // Nothing is wrong yet with a field still empty or being typed in,
+      // until Continue.
+      validator: (_) => isChecked || (field.isVisited && field.text.isNotEmpty)
+          ? field.error
+          : null,
     );
   }
 
@@ -480,484 +1236,208 @@ class _CreatePidDialogState extends State<CreatePidDialog> {
     String label, {
     required IconData icon,
     String? helper,
-    bool enabled = true,
     Widget? suffix,
   }) {
+    OutlineInputBorder border(Color color, [double width = 1]) =>
+        OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(color: color, width: width),
+        );
+
     return InputDecoration(
-      isDense: true,
       counterText: '',
-      enabled: enabled,
       labelText: label,
       helperText: helper,
+      helperMaxLines: 2,
+      errorMaxLines: 2,
       prefixIcon: Icon(icon, size: 18),
       suffixIcon: suffix,
       filled: true,
-      fillColor: const Color(0xFFF8F8F8),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: Color(0xFFDDDDDD)),
-      ),
-    );
-  }
-
-  /// Fields side by side on a wide dialog, one under the other on a phone.
-  static Widget _pair(Widget first, Widget second) {
-    return LayoutBuilder(
-      builder: (context, constraints) => constraints.maxWidth < 520
-          ? Column(spacing: 14, children: <Widget>[first, second])
-          : Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 14,
-              children: <Widget>[
-                Expanded(child: first),
-                Expanded(child: second),
-              ],
-            ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isEditable = _isVerified && !_submitting;
-
-    return PopScope(
-      canPop: !_submitting,
-      child: WalletDialogFrame(
-        icon: Icons.badge,
-        title: 'Create PID',
-        subtitle: 'Register a customer as a payer with the bank',
-        canClose: !_submitting,
-        maxWidth: 1180,
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Flexible(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
-                  child: LayoutBuilder(
-                    builder: (context, constraints) =>
-                        constraints.maxWidth >= _landscapeWidth
-                            ? _landscapeForm(isEditable)
-                            : _portraitForm(isEditable),
-                  ),
-                ),
-              ),
-              // Always in view, under the scrolling form.
-              Container(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-                decoration: const BoxDecoration(
-                  border: Border(top: BorderSide(color: Color(0xFFEAEAEA))),
-                ),
-                child: Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Text(
-                        _isVerified
-                            ? 'Fields marked * are required. The PID is '
-                                'registered with the bank, then saved in JDE.'
-                            : 'Search and verify the User Code to fill in '
-                                'the form.',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: VardhmanColors.darkGrey,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    PrimaryButton(
-                      text: 'Create PID',
-                      iconData: Icons.done,
-                      onPressed: isEditable ? _submit : null,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// From this width the form is laid out landscape: the search across the
-  /// top, then the three parts of the form side by side.
-  static const double _landscapeWidth = 900;
-
-  Widget _findSection() {
-    return _Section(
-      step: 1,
-      title: 'Find the customer',
-      done: _isVerified,
-      child: _userCodeField(),
-    );
-  }
-
-  /// Landscape: step 1 as a strip with a hint beside the search, then
-  /// steps 2 to 4 as three columns of the same height.
-  Widget _landscapeForm(bool isEditable) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 16,
-      children: <Widget>[
-        _Section(
-          step: 1,
-          title: 'Find the customer',
-          done: _isVerified,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 20,
-            children: <Widget>[
-              SizedBox(width: 380, child: _userCodeField()),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 8,
-                    children: <Widget>[
-                      Icon(
-                        _isVerified
-                            ? Icons.check_circle_outline
-                            : Icons.info_outline,
-                        size: 18,
-                        color: _isVerified
-                            ? VardhmanColors.green
-                            : VardhmanColors.darkGrey,
-                      ),
-                      Expanded(
-                        child: Text(
-                          _isVerified
-                              ? 'Details are filled in from JDE. Check '
-                                  'them, add what is missing, then press '
-                                  'Create PID.'
-                              : 'Enter the customer\'s User Code and press '
-                                  'Enter or the search icon. The details, '
-                                  'address and bank fields open once the '
-                                  'code is verified.',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            height: 1.4,
-                            color: VardhmanColors.darkGrey,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 16,
-            children: <Widget>[
-              Expanded(
-                child: _detailsSection(isEditable, isLandscape: true),
-              ),
-              Expanded(child: _addressSection(isLandscape: true)),
-              Expanded(child: _bankSection(isLandscape: true)),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// Portrait (phone or narrow window): the four steps one under the other.
-  Widget _portraitForm(bool isEditable) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 16,
-      children: <Widget>[
-        _findSection(),
-        _detailsSection(isEditable, isLandscape: false),
-        _addressSection(isLandscape: false),
-        _bankSection(isLandscape: false),
-      ],
-    );
-  }
-
-  Widget _detailsSection(bool isEditable, {required bool isLandscape}) {
-    final email = _field(
-      _email,
-      'Email ID',
-      icon: Icons.mail_outline,
-      maxLength: 100,
-      check: (text) => GetUtils.isEmail(text) ? null : 'Enter a valid email',
-    );
-
-    final mobile = _field(
-      _mobile,
-      'Mobile No',
-      icon: Icons.phone_android,
-      maxLength: 10,
-      allowed: '0-9',
-      check: (text) => text.length == 10 ? null : 'Enter 10 digits',
-    );
-
-    return _Section(
-      step: 2,
-      title: 'Customer details',
-      isLocked: !_isVerified,
-      child: Column(
-        spacing: 14,
-        children: <Widget>[
-          _field(
-            _userName,
-            'User Name',
-            icon: Icons.person_outline,
-            maxLength: 100,
-            allowed: _nameChars,
-          ),
-          if (isLandscape) ...[
-            email,
-            mobile,
-            _dobField(isEditable),
-          ] else ...[
-            _pair(email, mobile),
-            _pair(_dobField(isEditable), const SizedBox()),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _addressSection({required bool isLandscape}) {
-    final line2 = _field(
-      _address2,
-      'Address Line 2',
-      icon: Icons.signpost_outlined,
-      required: false,
-      maxLength: 200,
-      allowed: _nameChars,
-    );
-
-    final line3 = _field(
-      _address3,
-      'Address Line 3',
-      icon: Icons.location_city_outlined,
-      required: false,
-      maxLength: 200,
-      allowed: _nameChars,
-    );
-
-    return _Section(
-      step: 3,
-      title: 'Address',
-      isLocked: !_isVerified,
-      child: Column(
-        spacing: 14,
-        children: <Widget>[
-          _field(
-            _address1,
-            'Address Line 1',
-            icon: Icons.home_outlined,
-            maxLength: 200,
-            allowed: _nameChars,
-            helper: 'Enter NA if not available',
-          ),
-          if (isLandscape) ...[line2, line3] else _pair(line2, line3),
-        ],
-      ),
-    );
-  }
-
-  Widget _bankSection({required bool isLandscape}) {
-    final ifsc = _field(
-      _ifsc,
-      'IFSC Code',
-      icon: Icons.qr_code_2,
-      maxLength: 11,
-      allowed: 'a-zA-Z0-9',
-      upperCase: true,
-      check: (text) => text.length == 11 ? null : 'Enter the 11-character IFSC',
-    );
-
-    final account = _field(
-      _account,
-      'Bank Account No',
-      icon: Icons.credit_card,
-      maxLength: 30,
-      allowed: '0-9',
-    );
-
-    return _Section(
-      step: 4,
-      title: 'Bank account',
-      isLocked: !_isVerified,
-      child: Column(
-        spacing: 14,
-        children: <Widget>[
-          _field(
-            _bankName,
-            'Bank Name',
-            icon: Icons.account_balance_outlined,
-            maxLength: 50,
-            allowed: r'a-zA-Z0-9 \-',
-            upperCase: true,
-          ),
-          if (isLandscape) ...[ifsc, account] else _pair(ifsc, account),
-        ],
-      ),
+      fillColor: const Color(0xFFFAFBFC),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+      border: border(const Color(0xFFD5D9DF)),
+      enabledBorder: border(const Color(0xFFD5D9DF)),
+      disabledBorder: border(const Color(0xFFE6E8EB)),
+      focusedBorder: border(VardhmanColors.red, 1.6),
+      errorBorder: border(VardhmanColors.error),
+      focusedErrorBorder: border(VardhmanColors.error, 1.6),
+      errorStyle: TextStyle(color: VardhmanColors.error),
     );
   }
 
   Widget _userCodeField() {
-    final helper = _searchError ??
-        (_isVerified
-            ? 'User verified${_userName.text.isEmpty ? '' : ': ${_userName.text}'}'
-            : 'Press Enter or the search icon to verify the User Code');
-
-    final helperColor = _searchError != null
-        ? VardhmanColors.red
-        : _isVerified
-            ? VardhmanColors.green
-            : VardhmanColors.darkGrey;
-
     return TextFormField(
       controller: _userCode,
-      enabled: !_submitting,
+      focusNode: _userCodeNode,
+      // Not editable while searching: the answer is for this code.
+      enabled: !_searching,
+      autofocus: true,
       maxLength: 13,
+      keyboardType: TextInputType.number,
       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-      onChanged: (value) {
+      onChanged: (value) => setState(() {
+        _searchError = null;
+
         // Another code than the one verified: start over.
-        if (_verifiedCode != null && value.trim() != _verifiedCode) {
-          setState(_resetVerification);
-        } else {
-          setState(() {});
+        if (_customer != null && value.trim() != _customer!.code) {
+          _resetVerification();
         }
-      },
-      onFieldSubmitted: (_) => _search(),
+      }),
+      onEditingComplete: () => _isVerified ? _continue() : _search(),
       decoration: _decoration(
         'User Code *',
         icon: Icons.tag,
-        suffix: _searching
-            ? const Padding(
-                padding: EdgeInsets.all(12),
-                child: SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+        suffix: Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (_isVerified)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Icon(Icons.verified, color: VardhmanColors.green),
+                )
+              else
+                PrimaryButton(
+                  text: 'Verify',
+                  iconData: Icons.search,
+                  isBusy: _searching,
+                  isLarge: context.isCompact,
+                  onPressed: _userCode.text.trim().isEmpty ? null : _search,
                 ),
-              )
-            : _isVerified
-                ? Icon(Icons.verified, color: VardhmanColors.green)
-                : IconButton(
-                    tooltip: 'Search',
-                    onPressed: _search,
-                    icon: const Icon(Icons.search),
-                  ),
-      ).copyWith(
-        helperText: helper,
-        helperStyle: TextStyle(color: helperColor),
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  Widget _dobField(bool isEditable) {
+  Widget _dobField() {
+    final dob = _dob;
+
     return InkWell(
-      onTap: isEditable ? _pickDob : null,
+      onTap: _pickDob,
+      onFocusChange: (value) => setState(() => _isDobFocused = value),
       borderRadius: BorderRadius.circular(10),
       child: InputDecorator(
-        isEmpty: _dob == null,
+        isEmpty: dob == null,
+        isFocused: _isDobFocused,
         decoration: _decoration(
           'Date of Birth',
           icon: Icons.cake_outlined,
-          enabled: isEditable,
-          suffix: const Icon(Icons.calendar_today, size: 18),
+          suffix: dob == null
+              ? const Icon(Icons.calendar_today, size: 18)
+              : IconButton(
+                  tooltip: 'Clear date of birth',
+                  onPressed: () => setState(() => _dob = null),
+                  icon: const Icon(Icons.close, size: 18),
+                ),
         ),
         child: Text(
-          _dob == null ? '' : DateFormat('dd/MM/yyyy').format(_dob!),
+          dob == null ? '' : DateFormat('dd/MM/yyyy').format(dob),
+          // As the text fields beside it.
+          style: Theme.of(context).textTheme.bodyLarge,
         ),
       ),
     );
   }
 }
 
-/// A numbered card of the Create PID form. [isLocked]: greyed out until
-/// the User Code is verified; [done]: a tick instead of the number.
-class _Section extends StatelessWidget {
-  const _Section({
-    required this.step,
-    required this.title,
-    required this.child,
-    this.isLocked = false,
-    this.done = false,
-  });
-
-  final int step;
-
-  final String title;
-
-  final bool isLocked;
-
-  final bool done;
-
-  final Widget child;
+/// Asks before a half-filled form is closed: true to discard it.
+class _DiscardDialog extends StatelessWidget {
+  const _DiscardDialog();
 
   @override
   Widget build(BuildContext context) {
-    final color = done ? VardhmanColors.green : VardhmanColors.red;
-
-    return AnimatedOpacity(
-      duration: const Duration(milliseconds: 200),
-      opacity: isLocked ? .55 : 1,
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0xFFEAEAEA)),
-          boxShadow: const <BoxShadow>[
-            BoxShadow(
-              color: Color(0x0F000000),
-              blurRadius: 8,
-              offset: Offset(0, 2),
-            ),
-          ],
+    return AlertDialog(
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: const Text(
+        'Discard this PID?',
+        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+      ),
+      content: const Text('What you have entered will be lost.'),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          style: TextButton.styleFrom(
+            foregroundColor: VardhmanColors.error,
+            minimumSize: const Size(64, 48),
+          ),
+          child: const Text('Discard'),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 14,
-          children: <Widget>[
-            Row(
-              spacing: 10,
-              children: <Widget>[
-                CircleAvatar(
-                  radius: 12,
-                  backgroundColor: isLocked ? Colors.grey : color,
-                  child: done
-                      ? const Icon(Icons.check, size: 14, color: Colors.white)
-                      : Text(
-                          '$step',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
+        PrimaryButton(
+          text: 'Keep editing',
+          autofocus: true,
+          isLarge: context.isCompact,
+          onPressed: () async => Navigator.of(context).pop(false),
+        ),
+      ],
+    );
+  }
+}
+
+/// The customer card's outline, pulsing while JDE is asked.
+class _CustomerSkeleton extends StatefulWidget {
+  const _CustomerSkeleton();
+
+  @override
+  State<_CustomerSkeleton> createState() => _CustomerSkeletonState();
+}
+
+class _CustomerSkeletonState extends State<_CustomerSkeleton>
+    with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 800),
+    lowerBound: .4,
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget bar(double width) => Container(
+          width: width,
+          height: 12,
+          decoration: BoxDecoration(
+            color: const Color(0xFFE3E6EA),
+            borderRadius: BorderRadius.circular(6),
+          ),
+        );
+
+    return Semantics(
+      label: 'Verifying the User Code',
+      child: Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFE6E8EB)),
+        ),
+        child: FadeTransition(
+          opacity: _controller,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 14,
+            children: <Widget>[
+              const CircleAvatar(
+                radius: 24,
+                backgroundColor: Color(0xFFE3E6EA),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 12,
+                  children: <Widget>[bar(180), bar(120), bar(220)],
                 ),
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                if (isLocked) ...[
-                  const Spacer(),
-                  const Icon(Icons.lock_outline, size: 16, color: Colors.grey),
-                ],
-              ],
-            ),
-            child,
-          ],
+              ),
+            ],
+          ),
         ),
       ),
     );

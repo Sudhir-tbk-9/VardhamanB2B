@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:universal_html/html.dart' as html;
@@ -17,6 +19,7 @@ class WalletDialogFrame extends StatelessWidget {
     required this.child,
     this.subtitle,
     this.canClose = true,
+    this.onClose,
     this.maxWidth = 560,
   });
 
@@ -28,6 +31,9 @@ class WalletDialogFrame extends StatelessWidget {
 
   /// False while money is moving: no cross.
   final bool canClose;
+
+  /// What the cross does; closes the dialog unless given.
+  final VoidCallback? onClose;
 
   final double maxWidth;
 
@@ -90,11 +96,12 @@ class WalletDialogFrame extends StatelessWidget {
                     if (canClose)
                       IconButton(
                         tooltip: 'Close',
-                        onPressed: () => Navigator.of(context).pop(),
+                        onPressed: onClose ?? () => Navigator.of(context).pop(),
                         icon: const Icon(Icons.close, color: Colors.white),
                       )
                     else
-                      const SizedBox(height: 40),
+                      // As tall as the cross: the header keeps its height.
+                      const SizedBox(height: 48),
                   ],
                 ),
               ),
@@ -254,14 +261,6 @@ Future<bool> confirmWallet({
 /// Runs [work] behind a loader that cannot be closed, with the browser's
 /// "leave site?" warning on, so the user cannot leave while money moves.
 Future<T> whileMoneyMoves<T>(String text, Future<T> Function() work) async {
-  void warn(html.Event event) {
-    event.preventDefault();
-
-    if (event is html.BeforeUnloadEvent) event.returnValue = '';
-  }
-
-  final subscription = html.window.onBeforeUnload.listen(warn);
-
   Get.dialog(
     PopScope(
       canPop: false,
@@ -291,10 +290,31 @@ Future<T> whileMoneyMoves<T>(String text, Future<T> Function() work) async {
   );
 
   try {
+    return await warnBeforeLeaving(work);
+  } finally {
+    Get.back();
+  }
+}
+
+/// The browser's "leave site?" warning, until cancelled; only while [when]
+/// says so, if given.
+StreamSubscription<html.Event> listenBeforeLeaving({bool Function()? when}) =>
+    html.window.onBeforeUnload.listen((event) {
+      if (when != null && !when()) return;
+
+      event.preventDefault();
+
+      if (event is html.BeforeUnloadEvent) event.returnValue = '';
+    });
+
+/// Runs [work] with the browser's "leave site?" warning on.
+Future<T> warnBeforeLeaving<T>(Future<T> Function() work) async {
+  final subscription = listenBeforeLeaving();
+
+  try {
     return await work();
   } finally {
-    await subscription.cancel();
-
-    Get.back();
+    // Takes effect at once; nothing to wait for.
+    unawaited(subscription.cancel());
   }
 }

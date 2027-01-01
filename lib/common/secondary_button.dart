@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:vardhman_b2b/common/focusable_tap.dart';
 import 'package:vardhman_b2b/common/thread_loader.dart';
 import 'package:vardhman_b2b/constants.dart';
 
@@ -24,6 +25,9 @@ class SecondaryButton extends StatefulWidget {
   /// already shows while the action runs, and the pause made every tap lag.
   final bool wait;
 
+  /// 48 px high with its content centred, for a phone's full-width button.
+  final bool isLarge;
+
   const SecondaryButton({
     super.key,
     this.iconData,
@@ -31,6 +35,7 @@ class SecondaryButton extends StatefulWidget {
     required this.text,
     required this.onPressed,
     this.wait = false,
+    this.isLarge = false,
   });
 
   @override
@@ -46,7 +51,8 @@ class _SecondaryButtonState extends State<SecondaryButton> {
 
     final iconSize = isCompact ? 14.0 : 18.0;
 
-    final button = GestureDetector(
+    final button = FocusableTap(
+      isEnabled: widget.onPressed != null,
       onTap: () async {
         if (widget.onPressed != null && !isProcessing) {
           setState(() {
@@ -73,6 +79,7 @@ class _SecondaryButtonState extends State<SecondaryButton> {
         }
       },
       child: Container(
+        height: widget.isLarge ? 48 : null,
         padding: EdgeInsets.symmetric(
           horizontal: isCompact ? 8 : 12,
           vertical: isCompact ? 4 : 8,
@@ -88,6 +95,9 @@ class _SecondaryButtonState extends State<SecondaryButton> {
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: widget.isLarge
+              ? MainAxisAlignment.center
+              : MainAxisAlignment.start,
           children: [
             isProcessing
                 ? SmallThreadLoader(height: iconSize - 2)
