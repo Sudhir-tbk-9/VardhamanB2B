@@ -41,9 +41,9 @@ class _StatusReportViewState extends State<StatusReportView> {
   StatusReportOrderType? _orderType;
 
   /// Not sent yet: their logic is to come.
-  OrderPendency? _orderPendency;
+  OrderPendency _orderPendency = OrderPendency.all;
 
-  SkuPendency? _skuPendency;
+  SkuPendency _skuPendency = SkuPendency.all;
 
   /// Customer No and Business Unit sent with the search: the logged-in
   /// customer's (the one picked, for staff) and its branch plant. Only the
@@ -230,11 +230,38 @@ class _StatusReportViewState extends State<StatusReportView> {
     });
   }
 
-  /// The loaded lines that pass the Article, PO Number, Customer Name and
-  /// Order Number filters. Article: the first part of the item number
-  /// (e.g. A8528 of "A8528  MC   M151639").
+  /// The loaded lines that pass the Order and SKU Pendency filters, then
+  /// the Article, Shade, PO Number, Customer Name and Order Number filters.
+  /// Article: the first part of the item number (e.g. A8528 of
+  /// "A8528  MC   M151639").
   List<OrderInquiryLine> get _filteredLines {
-    final lines = _lines ?? const <OrderInquiryLine>[];
+    var lines = _lines ?? const <OrderInquiryLine>[];
+
+    // Order Pendency: whole orders. Incomplete: every line of an order with
+    // any incomplete line; Complete: every line of an order with none.
+    if (_orderPendency != OrderPendency.all) {
+      final incompleteOrders = <String>{
+        for (final line in lines)
+          if (!line.isComplete) line.orderNumber.trim(),
+      };
+
+      final wantIncomplete = _orderPendency == OrderPendency.incomplete;
+
+      lines = lines
+          .where(
+            (line) =>
+                incompleteOrders.contains(line.orderNumber.trim()) ==
+                wantIncomplete,
+          )
+          .toList();
+    }
+
+    // SKU Pendency: line by line.
+    if (_skuPendency != SkuPendency.all) {
+      final wantComplete = _skuPendency == SkuPendency.complete;
+
+      lines = lines.where((line) => line.isComplete == wantComplete).toList();
+    }
 
     String query(TextEditingController controller) =>
         controller.text.trim().toLowerCase();
@@ -267,10 +294,15 @@ class _StatusReportViewState extends State<StatusReportView> {
   }
 
   bool get _hasResultFilter =>
+      _orderPendency != OrderPendency.all ||
+      _skuPendency != SkuPendency.all ||
       _resultFilters.any((controller) => controller.text.trim().isNotEmpty);
 
   void _resetResultFilters() {
     setState(() {
+      _orderPendency = OrderPendency.all;
+      _skuPendency = SkuPendency.all;
+
       for (final controller in _resultFilters) {
         controller.clear();
       }
@@ -306,6 +338,12 @@ class _StatusReportViewState extends State<StatusReportView> {
           '${_shownDate.format(_shownTo ?? _toDate)}',
       'Customer No: ${_shownCustomer ?? ''}    Business Unit: '
           '${_businessUnit.text.trim()}',
+      if (_orderPendency != OrderPendency.all ||
+          _skuPendency != SkuPendency.all)
+        <String>[
+          if (_orderPendency != OrderPendency.all) _orderPendency.label,
+          if (_skuPendency != SkuPendency.all) _skuPendency.label,
+        ].join('    '),
       if (filters.isNotEmpty) 'Filtered by: ${filters.join(', ')}',
       'Exported on ${DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now())}',
     ];
@@ -549,7 +587,9 @@ class _StatusReportViewState extends State<StatusReportView> {
             labelOf: (pendency) => pendency.label,
             // The field's label says which pendency.
             shownLabelOf: (pendency) => pendency.shortLabel,
-            onChanged: (pendency) => setState(() => _orderPendency = pendency),
+            onChanged: (pendency) => setState(
+              () => _orderPendency = pendency ?? OrderPendency.all,
+            ),
           ),
         ),
         _FilterField(
@@ -561,7 +601,8 @@ class _StatusReportViewState extends State<StatusReportView> {
             values: SkuPendency.values,
             labelOf: (pendency) => pendency.label,
             shownLabelOf: (pendency) => pendency.shortLabel,
-            onChanged: (pendency) => setState(() => _skuPendency = pendency),
+            onChanged: (pendency) =>
+                setState(() => _skuPendency = pendency ?? SkuPendency.all),
           ),
         ),
       ]),
@@ -1002,16 +1043,13 @@ class _StatusReportViewState extends State<StatusReportView> {
   static const double _refineBoxWidth = 160;
 
   /// Over the table, on one line: the Article, Shade, PO Number, Customer
-  /// Name and Order Number filters on the loaded lines, Reset, the count
-  /// of lines shown, and Export (PDF or Excel, picked from its menu).
+  /// Name and Order Number filters on the loaded lines, Reset and Export
+  /// (PDF or Excel, picked from its menu). The count of lines shown is in
+  /// the footer.
   Widget _resultsToolbar() {
     final variant = ThemeVariants.current;
 
     final canExport = _filteredLines.isNotEmpty && !_isExporting;
-
-    final shown = _filteredLines.length;
-
-    final all = _lines?.length ?? 0;
 
     final boxes = <(TextEditingController, String, IconData)>[
       (_articleFilter, 'Article', Icons.style_outlined),
@@ -1038,23 +1076,6 @@ class _StatusReportViewState extends State<StatusReportView> {
         icon: Icons.restart_alt,
         text: 'Reset',
         onPressed: _hasResultFilter ? _resetResultFilters : null,
-      ),
-      // Lines shown, of those loaded.
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          color: variant.primary.withAlpha(28),
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Text(
-          shown == all ? '$all lines' : '$shown of $all lines',
-          maxLines: 1,
-          style: TextStyle(
-            color: variant.primary,
-            fontSize: 12.5,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
       ),
       _exportMenu(canExport: canExport),
     ];
@@ -1373,8 +1394,7 @@ class _StatusReportViewState extends State<StatusReportView> {
     _Column('Related Order', 120, (_, l) => l.relatedOrderNumber),
     _Column('Related Type', 90, (_, l) => l.relatedOrderType),
     _Column('Company', 90, (_, l) => l.orderCompany),
-    _Column('Status', 80, (_, l) => l.status),
-    _Column('Status Description', 200, (_, l) => l.statusDescription),
+    _Column('Status', 190, (_, l) => l.statusText),
   ];
 }
 

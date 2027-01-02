@@ -29,9 +29,12 @@ enum ReportDateRange {
   final int days;
 }
 
-/// Status Report filter, Order Pendency. Not sent yet: its logic is to
-/// come.
+/// Status Report filter, Order Pendency, on the loaded lines (not sent to
+/// JDE): Incomplete, every line of the orders with any incomplete line
+/// ([OrderInquiryLine.isComplete]); Complete, every line of the orders whose
+/// lines are all complete.
 enum OrderPendency {
+  all('All Orders', 'All'),
   incomplete('Incomplete Order Pendency', 'Incomplete'),
   complete('Complete Order Pendency', 'Complete');
 
@@ -43,8 +46,11 @@ enum OrderPendency {
   final String shortLabel;
 }
 
-/// Status Report filter, SKU Pendency. Not sent yet: its logic is to come.
+/// Status Report filter, SKU Pendency, on the loaded lines (not sent to
+/// JDE): the incomplete lines, or the complete ones
+/// ([OrderInquiryLine.isComplete]).
 enum SkuPendency {
+  all('All SKUs', 'All'),
   incomplete('Incomplete SKU Pendency', 'Incomplete'),
   complete('Complete SKU Pendency', 'Complete');
 
@@ -117,6 +123,48 @@ class OrderInquiryLine {
   final String orderCompany;
   final String status;
   final String statusDescription;
+
+  /// Complete: invoiced, with no balance quantity left. Incomplete: a
+  /// balance quantity left, or not invoiced yet (its status then Order
+  /// Received By Branch / Plant, Dispatched By Plant or In Progress).
+  bool get isComplete {
+    final balance = balanceQuantity;
+
+    final hasBalance = balance != null && balance != 0;
+
+    return invoiceNumber.trim().isNotEmpty && !hasBalance;
+  }
+
+  /// [status] in words, as on the order screens
+  /// (OrderDetailLine.status): by order type, the related work order's
+  /// type and its status. A status of another order shows as it came.
+  String get statusText {
+    final code = status.trim();
+
+    final related = relatedOrderType.trim();
+
+    final type = orderType.trim();
+
+    final isLabdip = type == 'LD' && related == 'W6';
+
+    final isDtm = (type == 'SW' || type == 'DT') && related == 'W4';
+
+    final isSampling = type == 'SA' && related == 'W8';
+
+    if (!isLabdip && !isDtm && !isSampling) return code;
+
+    switch (code) {
+      case '10':
+        return 'Order Received By Branch';
+      case '15':
+      case '20':
+        return 'Order Received By Plant';
+      case '41' when isLabdip:
+        return 'Dispatched By Plant';
+      default:
+        return 'In Progress';
+    }
+  }
 
   /// Dates in the request and in the reply: MM/dd/yyyy.
   static final jdeDate = DateFormat('MM/dd/yyyy');
